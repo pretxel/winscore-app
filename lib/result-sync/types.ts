@@ -48,6 +48,11 @@ export type RunSummary = {
   staleResolved: number;
   // Local kickoffs corrected to the provider's schedule this run.
   rescheduled: number;
+  // Fixtures the provider cancelled, written as status='cancelled' this run.
+  cancelled: number;
+  // Fixtures the provider reports postponed. They stay 'scheduled' (there is
+  // no local postponed status) and are left out of `stale`.
+  postponed: number;
 };
 
 /** Round review state surfaced when provider round data conflicts with existing assignments. */

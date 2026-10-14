@@ -68,6 +68,8 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     stale: 0,
     staleResolved: 1,
     rescheduled: 0,
+    cancelled: 0,
+    postponed: 0,
     ...overrides,
   };
 }

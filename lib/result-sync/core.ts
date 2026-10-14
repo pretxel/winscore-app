@@ -144,7 +144,8 @@ async function reconcileKickoff(
 
 // Mirror one batch of remote rows into the matched local rows. Mutates
 // `summary` and the in-memory `locals` (via byKey) so staleness re-checks and
-// later batches see what this batch wrote. Returns how many rows were written.
+// later batches see what this batch wrote. Ids of fixtures the feed reports
+// postponed are collected into `postponed`. Returns how many rows were written.
 async function applyRemote(
   admin: AdminClient,
   byKey: Map<string, LocalMatch>,
@@ -152,6 +153,7 @@ async function applyRemote(
   remote: RemoteMatch[],
   providerName: string,
   summary: RunSummary,
+  postponed: Set<string> = new Set(),
 ): Promise<number> {
   let written = 0;
 
@@ -177,6 +179,14 @@ async function applyRemote(
     const status = (r.status ?? "").toUpperCase();
     const fullTime = r.score?.fullTime;
     let touched = false;
+
+    // Postponed: there is no local status for it, so the row stays scheduled
+    // and follows the feed's kickoff once a new date is published. Recorded so
+    // the run does not report it as an overdue result.
+    if (status === "POSTPONED") {
+      if (local.status === "scheduled") postponed.add(local.id);
+      continue;
+    }
 
     // FINISHED / AWARDED → write score + status='final'.
     if (
@@ -256,6 +266,25 @@ async function applyRemote(
       local.status = "live";
       summary.live++;
       touched = true;
+    } else if (status === "CANCELLED" && local.status !== "final" && local.status !== "cancelled") {
+      // Never cancel a final — a result is immutable to feeds (hence .neq).
+      // The recompute below clears any scores the fixture had.
+      const { error } = await admin
+        .from("matches")
+        .update({ status: "cancelled" })
+        .eq("id", local.id)
+        .neq("status", "final");
+      if (error) {
+        summary.errors++;
+        console.error(
+          `[result-sync:${providerName}] update cancelled failed for ${local.id}:`,
+          error.message,
+        );
+        continue;
+      }
+      local.status = "cancelled";
+      summary.cancelled++;
+      touched = true;
     }
 
     if (touched) {
@@ -299,6 +328,8 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<RunSummary> {
     stale: 0,
     staleResolved: 0,
     rescheduled: 0,
+    cancelled: 0,
+    postponed: 0,
   };
 
   const admin = createAdminSupabaseClient(opts.leagueSlug);
@@ -336,6 +367,9 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<RunSummary> {
   }
 
   const staleAtStart = findStaleMatches(locals, now);
+  const postponed = new Set<string>();
+  // Overdue and not reported postponed by any feed this run.
+  const overdue = () => findStaleMatches(locals, now).filter((m) => !postponed.has(m.id));
   const dates = candidateDates(locals, now);
   const [primary, fallback] = providers;
 
@@ -375,19 +409,27 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<RunSummary> {
 
   if (summary.source !== "none") {
     summary.fetched += remote.length;
-    await applyRemote(admin, byKey, byPair, remote, summary.source, summary);
+    await applyRemote(admin, byKey, byPair, remote, summary.source, summary, postponed);
   }
 
   // Targeted escalation: the primary "succeeded" but left overdue matches
   // unresolved — ask the fallback about just those days.
   if (primary && fallback && summary.source === primary.name) {
-    const staleAfterMain = findStaleMatches(locals, now);
+    const staleAfterMain = overdue();
     if (staleAfterMain.length > 0) {
       const staleDates = [...new Set(staleAfterMain.map((m) => m.kickoff_at.slice(0, 10)))];
       try {
         const extra = await fallback.fetchMatches(staleDates, providerConfig, now);
         summary.fetched += extra.length;
-        const written = await applyRemote(admin, byKey, byPair, extra, fallback.name, summary);
+        const written = await applyRemote(
+          admin,
+          byKey,
+          byPair,
+          extra,
+          fallback.name,
+          summary,
+          postponed,
+        );
         if (written > 0) summary.source = fallback.name;
       } catch (err) {
         summary.errors++;
@@ -396,7 +438,8 @@ export async function runSync(opts: RunSyncOptions = {}): Promise<RunSummary> {
     }
   }
 
-  summary.stale = findStaleMatches(locals, now).length;
+  summary.stale = overdue().length;
+  summary.postponed = postponed.size;
   summary.staleResolved = staleAtStart.filter((m) => !isStaleMatch(m, now)).length;
 
   return summary;
@@ -482,6 +525,8 @@ export async function runMatchSync(
     stale: 0,
     staleResolved: 0,
     rescheduled: 0,
+    cancelled: 0,
+    postponed: 0,
   };
   try {
     const date = local.kickoff_at.slice(0, 10);

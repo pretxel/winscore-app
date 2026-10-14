@@ -728,3 +728,96 @@ describe("runSync schedule reconciliation", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("runSync cancelled and postponed fixtures", () => {
+  it("marks a fixture the provider cancelled and clears its scores", async () => {
+    setupLocalMatches([localMatch()]);
+    const primary = provider("football-data", async () => [
+      finishedRemote({ status: "CANCELLED", score: { fullTime: { home: 0, away: 0 } } }),
+    ]);
+
+    const { runSync } = await import("@/lib/result-sync/core");
+    const summary = await runSync({ providers: [primary], now: NOW });
+
+    // A cancelled fixture's 0-0 placeholder must never land as a score.
+    expect(updateMock).toHaveBeenCalledWith({ status: "cancelled" });
+    expect(eqMock).toHaveBeenCalledWith("id", MATCH_A);
+    expect(neqMock).toHaveBeenCalledWith("status", "final");
+    expect(rpcMock).toHaveBeenCalledWith("compute_match_scores", { p_match_id: MATCH_A });
+    expect(summary.cancelled).toBe(1);
+    expect(summary.final).toBe(0);
+    expect(summary.stale).toBe(0);
+    expect(summary.staleResolved).toBe(1);
+  });
+
+  it("leaves finals and already-cancelled fixtures alone", async () => {
+    setupLocalMatches([
+      localMatch({ status: "final", home_score: 1, away_score: 0 }),
+      localMatch({
+        id: MATCH_B,
+        home_team: "Canada",
+        away_team: "Qatar",
+        status: "cancelled",
+      }),
+    ]);
+    const primary = provider("football-data", async () => [
+      finishedRemote({ status: "CANCELLED" }),
+      finishedRemote({
+        id: 2,
+        status: "CANCELLED",
+        homeTeam: { name: "Canada" },
+        awayTeam: { name: "Qatar" },
+      }),
+    ]);
+
+    const { runSync } = await import("@/lib/result-sync/core");
+    const summary = await runSync({ providers: [primary], now: NOW });
+
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(summary.cancelled).toBe(0);
+  });
+
+  it("keeps a postponed fixture scheduled and out of the stale count", async () => {
+    setupLocalMatches([localMatch()]);
+    const primary = provider("football-data", async () => [
+      finishedRemote({ status: "POSTPONED", score: { fullTime: { home: null, away: null } } }),
+    ]);
+    const fallback = provider("espn", async () => []);
+
+    const { runSync } = await import("@/lib/result-sync/core");
+    const summary = await runSync({ providers: [primary, fallback], now: NOW });
+
+    // No status for "postponed" exists locally: the row stays scheduled and
+    // follows the feed's kickoff once a new date is published.
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(summary.postponed).toBe(1);
+    expect(summary.stale).toBe(0);
+    // Nothing left overdue, so the fallback is not asked about that day.
+    expect(fallback.calls).toHaveLength(0);
+  });
+});
+
+describe("espn provider terminal states", () => {
+  it("maps ESPN's postponed and canceled statuses onto the feed vocabulary", async () => {
+    const { normalizeEspnEvents } = await import("@/lib/result-sync/providers/espn");
+    const event = (id: string, name: string) => ({
+      id,
+      date: "2026-09-05T23:00Z",
+      status: { type: { name, state: "post", completed: false } },
+      competitions: [
+        {
+          competitors: [
+            { homeAway: "home", score: "0", team: { displayName: "Querétaro" } },
+            { homeAway: "away", score: "0", team: { displayName: "Monterrey" } },
+          ],
+        },
+      ],
+    });
+    const remote = normalizeEspnEvents([
+      event("1", "STATUS_POSTPONED"),
+      event("2", "STATUS_CANCELED"),
+    ]);
+    expect(remote.map((m) => m.status)).toEqual(["POSTPONED", "CANCELLED"]);
+    expect(remote.every((m) => m.score == null)).toBe(true);
+  });
+});

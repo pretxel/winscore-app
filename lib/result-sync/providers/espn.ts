@@ -21,7 +21,7 @@ type EspnEvent = {
   id?: string;
   date?: string;
   status?: {
-    type?: { state?: string; completed?: boolean } | null;
+    type?: { name?: string; state?: string; completed?: boolean } | null;
   } | null;
   competitions?: Array<{ competitors?: EspnCompetitor[] | null }> | null;
 };
@@ -58,7 +58,15 @@ function toScore(raw: string | null | undefined): number | null {
 
 // ESPN state machine: `state` is "pre" | "in" | "post". Map onto the
 // Football-Data vocabulary RemoteMatch uses so core.ts needs no special cases.
-function toRemoteStatus(state: string | undefined, completed: boolean | undefined): string {
+// Postponed and canceled fixtures also report state "post" (not completed), so
+// the status name is checked first.
+function toRemoteStatus(
+  name: string | undefined,
+  state: string | undefined,
+  completed: boolean | undefined,
+): string {
+  if (name === "STATUS_POSTPONED") return "POSTPONED";
+  if (name === "STATUS_CANCELED") return "CANCELLED";
   if (state === "post" && completed) return "FINISHED";
   if (state === "in") return "IN_PLAY";
   return "SCHEDULED";
@@ -73,7 +81,11 @@ export function normalizeEspnEvents(events: EspnEvent[]): RemoteMatch[] {
     if (!home?.team?.displayName || !away?.team?.displayName || !event.date) {
       continue;
     }
-    const status = toRemoteStatus(event.status?.type?.state, event.status?.type?.completed);
+    const status = toRemoteStatus(
+      event.status?.type?.name,
+      event.status?.type?.state,
+      event.status?.type?.completed,
+    );
     out.push({
       id: Number(event.id ?? 0),
       // ESPN dates omit seconds ("2026-06-11T19:00Z"); the pipeline only
