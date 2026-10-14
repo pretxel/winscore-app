@@ -9,6 +9,7 @@ const eqMock = vi.fn();
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
+  updateTag: vi.fn(),
 }));
 
 // actions.ts now also exports syncNow, whose import chain (result-sync core →

@@ -1,4 +1,6 @@
+import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
+import { leagueTag } from "@/lib/cache-tags";
 import { forEachLiveLeague } from "@/lib/cron/for-each-league";
 import { env } from "@/lib/env";
 import { generatePendingImagePrompts } from "@/lib/matches/match-image-prompt";
@@ -143,6 +145,18 @@ export async function GET(request: NextRequest) {
         renders = pass.requested;
       } catch (err) {
         console.error("[cron:sync-matches] image render request failed:", err);
+      }
+
+      // Drop the league's cached reads (leaderboard, fixtures, tables, match
+      // pages) now that every write of this pass has landed; nothing else
+      // tells the cache that results or scores moved. Stale-while-revalidate:
+      // the next visitor triggers the refresh. Isolated like the steps above.
+      if (ctx.slug) {
+        try {
+          revalidateTag(leagueTag(ctx.slug), "max");
+        } catch (err) {
+          console.error("[cron:sync-matches] cache invalidation failed:", err);
+        }
       }
 
       return {

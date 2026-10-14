@@ -456,6 +456,8 @@ export type MatchSyncSummary = {
   // match was final/cancelled (or missing) → nothing fetched
   skipped: boolean;
   errors: number;
+  // Slug of the match's league, so the caller can invalidate its cache tag.
+  leagueSlug: string | null;
 };
 
 // Per-match sync scoped to a single match id, distinct from the full runSync.
@@ -476,6 +478,7 @@ export async function runMatchSync(
     events: 0,
     skipped: false,
     errors: 0,
+    leagueSlug: null,
   };
 
   const { data: row, error } = await admin
@@ -501,10 +504,11 @@ export async function runMatchSync(
   // Provider config from the match's own competition (not necessarily active).
   const { data: comp } = await admin
     .from("competitions")
-    .select("providers")
+    .select("providers, slug")
     .eq("id", local.competition_id)
     .maybeSingle();
   const providerConfig = (comp?.providers ?? undefined) as ProviderConfig | undefined;
+  out.leagueSlug = comp?.slug ?? null;
 
   const byKey = new Map<string, LocalMatch>();
   byKey.set(`${local.home_team}|${local.away_team}|${local.kickoff_at.slice(0, 10)}`, local);

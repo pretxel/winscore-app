@@ -9,6 +9,7 @@ const assertMatchInManagedMock = vi.fn();
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
+  updateTag: vi.fn(),
 }));
 vi.mock("@/lib/env", () => ({
   env: {

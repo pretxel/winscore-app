@@ -1,4 +1,6 @@
+import { revalidateTag } from "next/cache";
 import { after } from "next/server";
+import { leagueTag } from "@/lib/cache-tags";
 import { runMatchSync, runSync } from "@/lib/result-sync/core";
 import { findStaleMatches, type StalenessShape } from "@/lib/result-sync/staleness";
 
@@ -54,7 +56,10 @@ type MatchSyncShape = { id: string; status: string };
 
 // Schedule a per-match ESPN event+score sync after the response is sent. Never
 // runs for terminal matches; debounced per match id. Returns whether a run was
-// scheduled. Call from the per-match live API when the match isLive.
+// scheduled. Call from the per-match live API when the match isLive — a route
+// handler, where invalidating a cache tag from `after` is allowed. A run that
+// flipped the match live or final drops its league's cached reads, so the
+// fixture list and leaderboard pick up the new score.
 export function maybeScheduleMatchSync(match: MatchSyncShape, now: Date = new Date()): boolean {
   if (match.status === "final" || match.status === "cancelled") return false;
   const last = matchLastAttemptAt.get(match.id) ?? 0;
@@ -64,6 +69,9 @@ export function maybeScheduleMatchSync(match: MatchSyncShape, now: Date = new Da
     try {
       const summary = await runMatchSync(match.id);
       console.log("[result-sync:match] summary:", JSON.stringify(summary));
+      if (summary.applied && summary.leagueSlug) {
+        revalidateTag(leagueTag(summary.leagueSlug), "max");
+      }
     } catch (err) {
       console.error(`[result-sync:match] run failed for ${match.id}:`, err);
     }
