@@ -26,8 +26,23 @@ type EspnEvent = {
   competitions?: Array<{ competitors?: EspnCompetitor[] | null }> | null;
 };
 
-function compactDate(isoDate: string): string {
-  return isoDate.replaceAll("-", "");
+// Every YYYYMM month from `from` to `to` (ISO dates, inclusive), oldest first.
+function monthsBetween(from: string, to: string): string[] {
+  const months: string[] = [];
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7));
+  const last = to.slice(0, 7);
+  for (;;) {
+    const key = `${year}-${String(month).padStart(2, "0")}`;
+    months.push(key.replace("-", ""));
+    if (key >= last) break;
+    month++;
+    if (month > 12) {
+      month = 1;
+      year++;
+    }
+  }
+  return months;
 }
 
 function addUtcDays(isoDate: string, days: number): string {
@@ -99,19 +114,36 @@ export const espnProvider: ResultProvider = {
     // The range runs up to today, not just the latest candidate date: the
     // candidates come from seeded kickoffs, and a fixture that was moved later
     // than its seed is only found by asking about the days after it.
+    // The window is asked for one YYYYMM month at a time: ESPN answers a
+    // YYYYMMDD-YYYYMMDD range with HTTP 400 ("Failed to get events endpoint."),
+    // which silently killed this fallback for every league. A month page is
+    // a superset of its days; events outside the window are matched by their
+    // own utcDate or logged as unmatched, same as before.
     const sorted = [...dates].sort();
     const today = now.toISOString().slice(0, 10);
-    const from = compactDate(addUtcDays(sorted[0], -1));
+    const from = addUtcDays(sorted[0], -1);
     const last = sorted[sorted.length - 1];
-    const to = compactDate(last > today ? last : today);
-    const range = from === to ? from : `${from}-${to}`;
-    const resp = await fetch(`${espnScoreboardUrl(config)}?dates=${range}`, {
-      cache: "no-store",
+    const to = last > today ? last : today;
+    const pages = await Promise.all(
+      monthsBetween(from, to).map(async (month) => {
+        const resp = await fetch(`${espnScoreboardUrl(config)}?dates=${month}&limit=1000`, {
+          cache: "no-store",
+        });
+        if (!resp.ok) {
+          throw new Error(`ESPN fetch failed for ${month}: ${resp.status} ${resp.statusText}`);
+        }
+        const body = (await resp.json()) as { events?: EspnEvent[] };
+        return body.events ?? [];
+      }),
+    );
+    // A fixture straddling a month edge can be served by both pages; keep one.
+    const seen = new Set<string>();
+    const events = pages.flat().filter((e) => {
+      if (!e.id) return true;
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      return true;
     });
-    if (!resp.ok) {
-      throw new Error(`ESPN fetch failed for ${range}: ${resp.status} ${resp.statusText}`);
-    }
-    const body = (await resp.json()) as { events?: EspnEvent[] };
-    return normalizeEspnEvents(body.events ?? []);
+    return normalizeEspnEvents(events);
   },
 };

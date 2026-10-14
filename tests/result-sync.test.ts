@@ -464,18 +464,25 @@ describe("espn provider", () => {
     expect(scheduled?.score).toBeNull();
   });
 
-  it("fetches one range widened a day back for ESPN's US-Eastern day bucketing", async () => {
+  it("fetches one month widened a day back for ESPN's US-Eastern day bucketing", async () => {
     const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(
       async () => new Response(JSON.stringify({ events: [] }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const { espnProvider } = await import("@/lib/result-sync/providers/espn");
 
-    // A 01:00Z kickoff on the 12th lives under ESPN's June-11 Eastern day,
-    // so the range must start one day before the earliest UTC date.
+    // ESPN answers a YYYYMMDD-YYYYMMDD range with HTTP 400, so the window is
+    // asked for one YYYYMM month at a time; June 10-12 is a single month.
     await espnProvider.fetchMatches(["2026-06-12", "2026-06-11"], undefined, NOW);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toContain("dates=20260610-20260612");
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/dates=202606(&|$)/);
+
+    // A 01:00Z kickoff on July 1st lives under ESPN's June-30 Eastern day, so
+    // widening a day back pulls June in alongside every month up to today.
+    fetchMock.mockClear();
+    await espnProvider.fetchMatches(["2026-07-01"], undefined, new Date("2026-09-02T12:00:00Z"));
+    const asked = fetchMock.mock.calls.map((c) => String(c[0]).match(/dates=(\d+)/)?.[1]);
+    expect(asked).toEqual(["202606", "202607", "202608", "202609"]);
 
     // No dates → nothing to ask for, no request.
     fetchMock.mockClear();
@@ -489,6 +496,42 @@ describe("espn provider", () => {
     await expect(espnProvider.fetchMatches(["2026-06-11"], undefined, NOW)).rejects.toThrow(
       /ESPN fetch failed/,
     );
+    vi.unstubAllGlobals();
+  });
+
+  it("merges the monthly pages and drops events served by more than one", async () => {
+    const event = (id: string, date: string) => ({
+      id,
+      date,
+      status: { type: { state: "post", completed: true } },
+      competitions: [
+        {
+          competitors: [
+            { homeAway: "home", score: "1", team: { displayName: "Pumas UNAM" } },
+            { homeAway: "away", score: "0", team: { displayName: "Cruz Azul" } },
+          ],
+        },
+      ],
+    });
+    const pages: Record<string, unknown[]> = {
+      "202609": [event("1", "2026-09-30T23:00Z"), event("2", "2026-10-01T01:00Z")],
+      "202610": [event("2", "2026-10-01T01:00Z"), event("3", "2026-10-12T01:00Z")],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const month = String(input).match(/dates=(\d+)/)?.[1] ?? "";
+        return new Response(JSON.stringify({ events: pages[month] ?? [] }), { status: 200 });
+      }),
+    );
+    const { espnProvider } = await import("@/lib/result-sync/providers/espn");
+
+    const remote = await espnProvider.fetchMatches(
+      ["2026-10-01"],
+      { espn: { leaguePath: "mex.1" } },
+      new Date("2026-10-14T08:00:00Z"),
+    );
+    expect(remote.map((m) => m.id).sort()).toEqual([1, 2, 3]);
     vi.unstubAllGlobals();
   });
 
@@ -671,15 +714,17 @@ describe("runSync schedule reconciliation", () => {
     expect(finalWrite?.[1]).toBe(MATCH_B);
   });
 
-  it("asks ESPN for the range up to today so rescheduled results are seen", async () => {
+  it("asks ESPN for every month up to today so rescheduled results are seen", async () => {
     const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(
       async () => new Response(JSON.stringify({ events: [] }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const { espnProvider } = await import("@/lib/result-sync/providers/espn");
 
-    await espnProvider.fetchMatches(["2026-06-05"], undefined, NOW);
-    expect(String(fetchMock.mock.calls[0][0])).toContain("dates=20260604-20260612");
+    // Seeded in May, moved into June: the June page must be asked for too.
+    await espnProvider.fetchMatches(["2026-05-30"], undefined, NOW);
+    const asked = fetchMock.mock.calls.map((c) => String(c[0]).match(/dates=(\d+)/)?.[1]);
+    expect(asked).toEqual(["202605", "202606"]);
     vi.unstubAllGlobals();
   });
 });
