@@ -246,7 +246,12 @@ export default async function LeaderboardPage({
         // Realtime only for the all-time board (it re-fetches v_leaderboard_overall
         // on score changes). Windowed/stage segments render a static table — a
         // live refetch would replace their rows with the overall board.
-        <LeaderboardLive initialRows={topRows} currentUserId={user?.id} labels={boardLabels} />
+        <LeaderboardLive
+          league={league}
+          initialRows={topRows}
+          currentUserId={user?.id}
+          labels={boardLabels}
+        />
       ) : (
         <LeaderboardTable rows={topRows} currentUserId={user?.id} labels={boardLabels} />
       )}
