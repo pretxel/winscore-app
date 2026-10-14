@@ -52,7 +52,7 @@ export default async function BracketPage({
     : { rounds: [], matches: [], hasKnockout: false };
 
   // Cron-not-firing safety net: refresh overdue results after the response.
-  maybeScheduleOpportunisticSync(matches);
+  maybeScheduleOpportunisticSync(matches, { slug: league, competitionId: competition?.id ?? "" });
 
   // Localized round names from the active competition's format, falling back to
   // the raw stage key when no competition resolves.

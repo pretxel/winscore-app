@@ -57,7 +57,10 @@ export default async function StandingsPage({
       competition?.format ?? null,
     );
 
-    maybeScheduleOpportunisticSync(matches);
+    maybeScheduleOpportunisticSync(matches, {
+      slug: league,
+      competitionId: competition?.id ?? "",
+    });
 
     return (
       <main className="mx-auto max-w-4xl px-4 py-10">
@@ -103,7 +106,10 @@ export default async function StandingsPage({
     const result = competition ? await getCachedLeagueTable(league, competition) : null;
     const matches = result?.matches ?? [];
 
-    maybeScheduleOpportunisticSync(matches);
+    maybeScheduleOpportunisticSync(matches, {
+      slug: league,
+      competitionId: competition?.id ?? "",
+    });
 
     return (
       <main className="mx-auto max-w-4xl px-4 py-10">

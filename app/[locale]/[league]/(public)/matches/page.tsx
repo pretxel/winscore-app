@@ -162,7 +162,10 @@ export default async function MatchesPage({
   // Safety net for the daily cron: if a kicked-off match still has no result
   // hours later, run a result sync after this response is sent. Costs the
   // render an in-memory scan only; debounced inside.
-  maybeScheduleOpportunisticSync(list);
+  maybeScheduleOpportunisticSync(list, {
+    slug: league,
+    competitionId: activeCompetition?.id ?? "",
+  });
 
   // Only signed-in requests pay for the per-user pick lookup; anonymous
   // visitors get the list unchanged. RLS (predictions_select_own) scopes the
