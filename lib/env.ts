@@ -49,7 +49,14 @@ export const env = {
   // no-ops (like the cron's missing-env short-circuit) when unset instead of
   // crashing. `emailFrom` must be a Resend verified-domain sender in
   // production; the default is dev-only.
-  resendApiKey: process.env.RESEND_API_KEY ?? null,
+  //
+  // Kill switch: app email is OFF unless EMAILS_ENABLED=true. Every dispatcher
+  // (crons, admin resends, welcome, invites, the auth send-email hook) gates on
+  // `resendApiKey`, so nulling it here no-ops them all without writing ledger
+  // rows. Supabase auth email (magic links) goes over Supabase SMTP and is not
+  // affected.
+  emailsEnabled: process.env.EMAILS_ENABLED === "true",
+  resendApiKey: process.env.EMAILS_ENABLED === "true" ? (process.env.RESEND_API_KEY ?? null) : null,
   emailFrom: process.env.EMAIL_FROM ?? "Winscore <no-reply@winscore.me>",
   // Reply-To for every transactional send: recipients can reply (and spam
   // filters trust a two-way address). Defaults to the From address so a
