@@ -1,6 +1,7 @@
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ActionStatus } from "@/components/admin/action-status";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
 import { FormSection } from "@/components/admin/form-section";
@@ -67,6 +68,9 @@ export default async function AdminQuizPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("quiz");
   const resend = parseQuizResendParams(await searchParams);

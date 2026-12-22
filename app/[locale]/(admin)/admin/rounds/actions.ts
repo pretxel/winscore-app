@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { assertAdmin } from "@/lib/admin/access";
 import { localePath } from "@/lib/i18n";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -10,6 +11,7 @@ function formLocale(formData: FormData): string {
 }
 
 export async function createRound(formData: FormData): Promise<void> {
+  await assertAdmin();
   const admin = createAdminSupabaseClient();
   const locale = formLocale(formData);
 
@@ -32,6 +34,7 @@ export async function createRound(formData: FormData): Promise<void> {
 }
 
 export async function updateRound(formData: FormData): Promise<void> {
+  await assertAdmin();
   const admin = createAdminSupabaseClient();
   const locale = formLocale(formData);
 
@@ -62,6 +65,7 @@ export async function updateRound(formData: FormData): Promise<void> {
 }
 
 export async function assignFixtureToRound(formData: FormData): Promise<void> {
+  await assertAdmin();
   const admin = createAdminSupabaseClient();
   const locale = formLocale(formData);
   const roundId = formData.get("round_id") as string;
@@ -78,6 +82,7 @@ export async function assignFixtureToRound(formData: FormData): Promise<void> {
 }
 
 export async function unassignFixture(formData: FormData): Promise<void> {
+  await assertAdmin();
   const admin = createAdminSupabaseClient();
   const locale = formLocale(formData);
   const matchId = formData.get("match_id") as string;
@@ -92,6 +97,7 @@ export async function unassignFixture(formData: FormData): Promise<void> {
 }
 
 export async function markRoundReviewed(formData: FormData): Promise<void> {
+  await assertAdmin();
   const admin = createAdminSupabaseClient();
   const locale = formLocale(formData);
   const roundId = formData.get("round_id") as string;
@@ -105,6 +111,7 @@ export async function markRoundReviewed(formData: FormData): Promise<void> {
 }
 
 export async function closeRound(formData: FormData): Promise<void> {
+  await assertAdmin();
   const admin = createAdminSupabaseClient();
   const locale = formLocale(formData);
   const roundId = formData.get("round_id") as string;

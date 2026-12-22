@@ -2,6 +2,7 @@ import { ArrowRightIcon, CalendarClockIcon, RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ActionStatus } from "@/components/admin/action-status";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminMatchesTabs } from "@/components/admin/admin-matches-tabs";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
@@ -75,6 +76,9 @@ export default async function AdminMatchesPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
   const tStatus = await getTranslations("matchStatus");
