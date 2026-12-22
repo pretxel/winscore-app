@@ -6,6 +6,7 @@ import { getLeagueFromContext } from "@/lib/competition";
 import { hasGroupStage, leagueStageKey } from "@/lib/competition-schema";
 import { getGroupTables, getLeagueTable } from "@/lib/group-table";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@/lib/i18n";
+import { getCachedGroupTables, getCachedLeague, getCachedLeagueTable } from "@/lib/public-data";
 import { maybeScheduleOpportunisticSync } from "@/lib/result-sync/opportunistic";
 
 export async function generateMetadata({
@@ -15,15 +16,17 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale, league } = await params;
   const comp = await getLeagueFromContext({ slug: league });
+  const tCommon = await getTranslations({ locale, namespace: "common" });
+  const leagueName = comp?.name ?? tCommon("thisLeague");
   const namespace = comp && leagueStageKey(comp.format) ? "leagueStandings" : "groupStandings";
   const t = await getTranslations({ locale, namespace });
   return {
     title: comp ? `${t("title")} · ${comp.short_name}` : t("title"),
-    description: t("description"),
+    description: t("description", { league: leagueName }),
     alternates: { canonical: `/${league}/standings` },
     openGraph: {
       title: t("ogTitle"),
-      description: t("ogDescription"),
+      description: t("ogDescription", { league: leagueName }),
       url: `/${league}/standings`,
       type: "website",
     },
@@ -39,16 +42,25 @@ export default async function StandingsPage({
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
 
-  const competition = await getLeagueFromContext({ slug: league });
+  // Cached read: the table is the same for every visitor, so it comes from the
+  // league's cache entry rather than a per-request query.
+  const competition = await getCachedLeague(league);
   const hasGroups = competition ? hasGroupStage(competition.format) : false;
   const hasLeague = competition ? leagueStageKey(competition.format) !== null : false;
 
   // Group format: render group standings grid
   if (hasGroups) {
     const t = await getTranslations("groupStandings");
-    const { groups, matches } = await getGroupTables(competition);
+    const { groups, matches } = await getCachedGroupTables(
+      league,
+      competition?.id ?? "",
+      competition?.format ?? null,
+    );
 
-    maybeScheduleOpportunisticSync(matches);
+    maybeScheduleOpportunisticSync(matches, {
+      slug: league,
+      competitionId: competition?.id ?? "",
+    });
 
     return (
       <main className="mx-auto max-w-4xl px-4 py-10">
@@ -91,10 +103,13 @@ export default async function StandingsPage({
   // League format: render single league table
   if (hasLeague) {
     const t = await getTranslations("leagueStandings");
-    const result = await getLeagueTable(competition);
+    const result = competition ? await getCachedLeagueTable(league, competition) : null;
     const matches = result?.matches ?? [];
 
-    maybeScheduleOpportunisticSync(matches);
+    maybeScheduleOpportunisticSync(matches, {
+      slug: league,
+      competitionId: competition?.id ?? "",
+    });
 
     return (
       <main className="mx-auto max-w-4xl px-4 py-10">

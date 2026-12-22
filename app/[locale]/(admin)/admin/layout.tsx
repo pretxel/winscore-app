@@ -1,9 +1,11 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getTranslations, setRequestLocale } from "next-intl/server";
+import { setRequestLocale } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "@/lib/i18n";
+
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 export default async function AdminLayout({
   children,
@@ -16,33 +18,8 @@ export default async function AdminLayout({
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user)
-    redirect(
-      `${localePath(locale, "/sign-in")}?next=${encodeURIComponent(localePath(locale, "/admin"))}`,
-    );
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("is_admin")
-    .eq("id", user.id)
-    .single();
-
-  if (!profile?.is_admin) {
-    const t = await getTranslations("admin");
-    return (
-      <main className="mx-auto max-w-md px-6 py-20 text-center">
-        <h1 className="text-2xl font-bold">{t("forbiddenTitle")}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{t("forbiddenBody")}</p>
-        <Link href={localePath(locale, "/")} className="mt-6 inline-block text-sm underline">
-          {t("goHome")}
-        </Link>
-      </main>
-    );
-  }
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   return <AdminShell locale={locale}>{children}</AdminShell>;
 }

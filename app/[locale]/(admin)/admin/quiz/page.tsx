@@ -1,6 +1,7 @@
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ActionStatus } from "@/components/admin/action-status";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
 import { FormSection } from "@/components/admin/form-section";
@@ -17,6 +18,10 @@ import { DEFAULT_LOCALE, isLocale, type Locale } from "@/lib/i18n";
 import { localizeQuizQuestion } from "@/lib/quiz";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { deleteQuestion, saveQuestion } from "./actions";
+
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 // The resendQuizReminder action reports back via query params (server-rendered
 // page, no client state). `resendQuiz=1` marks a completed run; `noQuestion`
@@ -63,6 +68,9 @@ export default async function AdminQuizPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("quiz");
   const resend = parseQuizResendParams(await searchParams);

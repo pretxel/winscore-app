@@ -8,6 +8,7 @@ import { KNOCKOUT_ORDER } from "@/lib/bracket-core";
 import { getLeagueFromContext } from "@/lib/competition";
 import { getStageLabel, hasKnockoutStage } from "@/lib/competition-schema";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@/lib/i18n";
+import { getCachedBracket, getCachedLeague } from "@/lib/public-data";
 import { maybeScheduleOpportunisticSync } from "@/lib/result-sync/opportunistic";
 
 export async function generateMetadata({
@@ -18,14 +19,16 @@ export async function generateMetadata({
   const { locale, league } = await params;
   const t = await getTranslations({ locale, namespace: "bracket" });
   const comp = await getLeagueFromContext({ slug: league });
+  const tCommon = await getTranslations({ locale, namespace: "common" });
+  const leagueName = comp?.name ?? tCommon("thisLeague");
   if (comp && !hasKnockoutStage(comp.format)) notFound();
   return {
     title: comp ? `${t("title")} · ${comp.short_name}` : t("title"),
-    description: t("description"),
+    description: t("description", { league: leagueName }),
     alternates: { canonical: `/${league}/bracket` },
     openGraph: {
       title: t("ogTitle"),
-      description: t("ogDescription"),
+      description: t("ogDescription", { league: leagueName }),
       url: `/${league}/bracket`,
       type: "website",
     },
@@ -42,12 +45,14 @@ export default async function BracketPage({
   setRequestLocale(locale);
 
   const t = await getTranslations("bracket");
-  const competition = await getLeagueFromContext({ slug: league });
+  const competition = await getCachedLeague(league);
   if (competition && !hasKnockoutStage(competition.format)) notFound();
-  const { rounds, matches, hasKnockout } = await getBracket(competition);
+  const { rounds, matches, hasKnockout } = competition
+    ? await getCachedBracket(league, competition)
+    : { rounds: [], matches: [], hasKnockout: false };
 
   // Cron-not-firing safety net: refresh overdue results after the response.
-  maybeScheduleOpportunisticSync(matches);
+  maybeScheduleOpportunisticSync(matches, { slug: league, competitionId: competition?.id ?? "" });
 
   // Localized round names from the active competition's format, falling back to
   // the raw stage key when no competition resolves.

@@ -57,6 +57,11 @@ export async function generateMetadata({
   };
 }
 
+// Blocked by the root layout: it reads the request locale for <html lang>,
+// which is runtime data outside any Suspense boundary, so no route below it can
+// prerender yet. Removing this opt-out needs the locale strategy reworked.
+export const instant = false;
+
 export default async function LocaleLayout({
   children,
   params,
@@ -71,7 +76,7 @@ export default async function LocaleLayout({
 
   return (
     <NextIntlClientProvider>
-      <SiteNav />
+      <SiteNav locale={locale} />
       <div className="flex-1">{children}</div>
       <SiteFooter />
     </NextIntlClientProvider>

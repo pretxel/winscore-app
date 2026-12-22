@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
 import { StatusCard } from "@/components/admin/status-card";
@@ -18,6 +19,10 @@ import { getActiveCompetition } from "@/lib/competition";
 import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 type Counts = { fixtures: number; final: number };
 
 export default async function AdminDashboardPage({
@@ -28,6 +33,9 @@ export default async function AdminDashboardPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
 

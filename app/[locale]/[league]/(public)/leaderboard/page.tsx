@@ -5,6 +5,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { LeaderboardLive } from "@/components/leaderboard-live";
 import { LeaderboardSegmentSwitcher } from "@/components/leaderboard-segment-switcher";
 import { LeaderboardTable } from "@/components/leaderboard-table";
+import { LocalTime } from "@/components/local-time";
 import { ShareButtons } from "@/components/share-buttons";
 import { getLeagueFromContext } from "@/lib/competition";
 import { getStageLabel, sortedStages } from "@/lib/competition-schema";
@@ -14,9 +15,19 @@ import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
 import {
   currentWeekBoundsUtc,
   parseSegmentParam,
+  reconcilePhaseParam,
   reconcileStageParam,
   resolveSegment,
 } from "@/lib/leaderboard-segment";
+import { defaultPhase } from "@/lib/phases";
+import {
+  getCachedDefaultScheme,
+  getCachedOverallBoard,
+  getCachedPhaseBoard,
+  getCachedPhases,
+  getCachedStageBoard,
+  getCachedWindowBoard,
+} from "@/lib/public-data";
 import { buildRankSharePath } from "@/lib/share";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { LeaderboardChallenge } from "./leaderboard-challenge";
@@ -48,13 +59,17 @@ export default async function LeaderboardPage({
   searchParams,
 }: {
   params: Promise<{ locale: string; league: string }>;
-  searchParams: Promise<{ segment?: string | string[]; stage?: string | string[] }>;
+  searchParams: Promise<{
+    segment?: string | string[];
+    stage?: string | string[];
+    phase?: string | string[];
+  }>;
 }) {
   const { locale: raw, league } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
 
-  const { segment: segmentParam, stage: stageParam } = await searchParams;
+  const { segment: segmentParam, stage: stageParam, phase: phaseParam } = await searchParams;
 
   const t = await getTranslations("leaderboard");
   const tShare = await getTranslations("shareRank");
@@ -74,46 +89,48 @@ export default async function LeaderboardPage({
 
   // Parse the URL switch, then reconcile against the available stages. A
   // `stage` segment with no valid stage falls back to overall (no redirect/404).
+  // Phases come from the competition's default scheme (none for most leagues).
+  // `?phase=` without a value means the active phase, else the last closed one.
+  const defaultScheme = activeCompetition
+    ? await getCachedDefaultScheme(league, activeCompetition.id, locale)
+    : null;
+  const phases = defaultScheme ? await getCachedPhases(league, defaultScheme.id, locale) : [];
+  const phaseFallback = defaultPhase(phases)?.id ?? null;
+
   const requestedSegment = parseSegmentParam(segmentParam);
   const activeStage = reconcileStageParam(stageParam, stageKeys);
-  const segment = resolveSegment(requestedSegment, activeStage);
+  const activePhase = reconcilePhaseParam(
+    phaseParam,
+    phases.map((p) => p.id),
+    phaseFallback,
+  );
+  const segment = resolveSegment(requestedSegment, activeStage, activePhase);
+  const selectedPhase =
+    segment === "phase" ? (phases.find((p) => p.id === activePhase) ?? null) : null;
 
+  // The ranking is the same for every visitor, so it comes from the league's
+  // cache entry. Only the "you" highlight is personal, and that is this
+  // viewer's id matched against those rows — no second query.
   const supabase = await createServerSupabaseClient(league);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Branch the data source by segment. All three return the LeaderboardRow
-  // shape (same columns and tie-breakers), so the rendering below is identical.
-  let data: LeaderboardRow[] | null = null;
-  let error: { message: string } | null = null;
-  if (segment === "week") {
-    const { fromTs, toTs } = currentWeekBoundsUtc();
-    const res = await supabase.rpc("leaderboard_for_window", {
-      from_ts: fromTs,
-      to_ts: toTs,
-    });
-    data = res.data as LeaderboardRow[] | null;
-    error = res.error;
-  } else if (segment === "stage" && activeStage) {
-    const res = await supabase.rpc("leaderboard_for_stage", {
-      stage_key: activeStage,
-    });
-    data = res.data as LeaderboardRow[] | null;
-    error = res.error;
-  } else {
-    const res = await supabase
-      .from("v_leaderboard_overall")
-      .select("*")
-      .order("rank", { ascending: true });
-    data = res.data as LeaderboardRow[] | null;
-    error = res.error;
-  }
-
-  const loadError = error?.message ?? null;
+  const [board, userRes] = await Promise.all([
+    (async () => {
+      if (segment === "week") {
+        // The bounds are computed here rather than inside the cached reader:
+        // a clock read inside `use cache` would be frozen at first evaluation.
+        const { fromTs, toTs } = currentWeekBoundsUtc();
+        return getCachedWindowBoard(league, fromTs, toTs);
+      }
+      if (segment === "stage" && activeStage) return getCachedStageBoard(league, activeStage);
+      if (segment === "phase" && activePhase) return getCachedPhaseBoard(league, activePhase);
+      return getCachedOverallBoard(league);
+    })(),
+    supabase.auth.getUser(),
+  ]);
+  const user = userRes.data.user;
+  const rows = board.rows;
+  const loadError = board.error;
   // Log the raw cause server-side; never render exception text to the user.
   if (loadError) console.error("[leaderboard] load failed:", loadError);
-  const rows: LeaderboardRow[] = (data ?? []) as LeaderboardRow[];
 
   const myRow = user ? rows.find((r) => r.user_id === user.id) : undefined;
   const players = rows.length;
@@ -168,20 +185,36 @@ export default async function LeaderboardPage({
           </div>
         ) : null}
       </header>
-
       <LeaderboardSegmentSwitcher
         basePath={localePath(locale, `/${league}/leaderboard`)}
         activeSegment={segment}
         activeStage={activeStage}
         stages={stageOptions}
+        phases={phases.map((p) => ({ id: p.id, label: p.label }))}
+        activePhase={activePhase}
         labels={{
           group: t("segmentGroup"),
           overall: t("segmentOverall"),
           week: t("segmentWeek"),
           stage: t("segmentStage"),
+          phase: t("segmentPhase"),
         }}
       />
-
+      {selectedPhase ? (
+        <p className="text-muted-foreground -mt-4 mb-6 text-sm">
+          <span className="font-medium text-foreground">{selectedPhase.label}</span>
+          {": "}
+          {selectedPhase.endsAt
+            ? t.rich("phaseWindow", {
+                from: () => <LocalTime iso={selectedPhase.startsAt} format="date" />,
+                to: () => <LocalTime iso={selectedPhase.endsAt as string} format="date" />,
+              })
+            : t.rich("phaseWindowOpen", {
+                from: () => <LocalTime iso={selectedPhase.startsAt} format="date" />,
+              })}{" "}
+          {t("phaseWindowNote")}
+        </p>
+      ) : null}
       {loadError ? (
         <div
           role="alert"
@@ -213,11 +246,15 @@ export default async function LeaderboardPage({
         // Realtime only for the all-time board (it re-fetches v_leaderboard_overall
         // on score changes). Windowed/stage segments render a static table — a
         // live refetch would replace their rows with the overall board.
-        <LeaderboardLive initialRows={topRows} currentUserId={user?.id} labels={boardLabels} />
+        <LeaderboardLive
+          league={league}
+          initialRows={topRows}
+          currentUserId={user?.id}
+          labels={boardLabels}
+        />
       ) : (
         <LeaderboardTable rows={topRows} currentUserId={user?.id} labels={boardLabels} />
       )}
-
       {myRow ? (
         <section className="mt-6">
           <p className="text-muted-foreground mb-3 font-mono text-[11px] tracking-[0.2em] uppercase">
@@ -265,7 +302,6 @@ export default async function LeaderboardPage({
           />
         </section>
       ) : null}
-
       {user && !myRow && rows.length > 0 ? (
         <div className="border-border bg-card mt-6 flex flex-col items-start gap-3 rounded-xl border border-dashed p-5 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -280,7 +316,6 @@ export default async function LeaderboardPage({
           </Link>
         </div>
       ) : null}
-
       {user ? (
         <div className="border-border bg-card mt-6 flex flex-col items-start gap-3 rounded-xl border border-dashed p-5 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div>

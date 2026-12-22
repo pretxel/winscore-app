@@ -21,13 +21,28 @@ type EspnEvent = {
   id?: string;
   date?: string;
   status?: {
-    type?: { state?: string; completed?: boolean } | null;
+    type?: { name?: string; state?: string; completed?: boolean } | null;
   } | null;
   competitions?: Array<{ competitors?: EspnCompetitor[] | null }> | null;
 };
 
-function compactDate(isoDate: string): string {
-  return isoDate.replaceAll("-", "");
+// Every YYYYMM month from `from` to `to` (ISO dates, inclusive), oldest first.
+function monthsBetween(from: string, to: string): string[] {
+  const months: string[] = [];
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7));
+  const last = to.slice(0, 7);
+  for (;;) {
+    const key = `${year}-${String(month).padStart(2, "0")}`;
+    months.push(key.replace("-", ""));
+    if (key >= last) break;
+    month++;
+    if (month > 12) {
+      month = 1;
+      year++;
+    }
+  }
+  return months;
 }
 
 function addUtcDays(isoDate: string, days: number): string {
@@ -43,7 +58,15 @@ function toScore(raw: string | null | undefined): number | null {
 
 // ESPN state machine: `state` is "pre" | "in" | "post". Map onto the
 // Football-Data vocabulary RemoteMatch uses so core.ts needs no special cases.
-function toRemoteStatus(state: string | undefined, completed: boolean | undefined): string {
+// Postponed and canceled fixtures also report state "post" (not completed), so
+// the status name is checked first.
+function toRemoteStatus(
+  name: string | undefined,
+  state: string | undefined,
+  completed: boolean | undefined,
+): string {
+  if (name === "STATUS_POSTPONED") return "POSTPONED";
+  if (name === "STATUS_CANCELED") return "CANCELLED";
   if (state === "post" && completed) return "FINISHED";
   if (state === "in") return "IN_PLAY";
   return "SCHEDULED";
@@ -58,7 +81,11 @@ export function normalizeEspnEvents(events: EspnEvent[]): RemoteMatch[] {
     if (!home?.team?.displayName || !away?.team?.displayName || !event.date) {
       continue;
     }
-    const status = toRemoteStatus(event.status?.type?.state, event.status?.type?.completed);
+    const status = toRemoteStatus(
+      event.status?.type?.name,
+      event.status?.type?.state,
+      event.status?.type?.completed,
+    );
     out.push({
       id: Number(event.id ?? 0),
       // ESPN dates omit seconds ("2026-06-11T19:00Z"); the pipeline only
@@ -84,7 +111,11 @@ export const espnProvider: ResultProvider = {
     return true;
   },
 
-  async fetchMatches(dates: string[] = [], config?: ProviderConfig): Promise<RemoteMatch[]> {
+  async fetchMatches(
+    dates: string[] = [],
+    config?: ProviderConfig,
+    now: Date = new Date(),
+  ): Promise<RemoteMatch[]> {
     if (dates.length === 0) return [];
     // ESPN buckets days by US Eastern time, not UTC: a UTC date D's
     // late-night kickoffs (00:00–04:00Z) live under Eastern day D-1
@@ -92,17 +123,39 @@ export const espnProvider: ResultProvider = {
     // 20260613). Widen the range one day back so UTC-dated targets are
     // always covered; extra events are matched by their own utcDate or
     // logged as unmatched.
+    // The range runs up to today, not just the latest candidate date: the
+    // candidates come from seeded kickoffs, and a fixture that was moved later
+    // than its seed is only found by asking about the days after it.
+    // The window is asked for one YYYYMM month at a time: ESPN answers a
+    // YYYYMMDD-YYYYMMDD range with HTTP 400 ("Failed to get events endpoint."),
+    // which silently killed this fallback for every league. A month page is
+    // a superset of its days; events outside the window are matched by their
+    // own utcDate or logged as unmatched, same as before.
     const sorted = [...dates].sort();
-    const from = compactDate(addUtcDays(sorted[0], -1));
-    const to = compactDate(sorted[sorted.length - 1]);
-    const range = from === to ? from : `${from}-${to}`;
-    const resp = await fetch(`${espnScoreboardUrl(config)}?dates=${range}`, {
-      cache: "no-store",
+    const today = now.toISOString().slice(0, 10);
+    const from = addUtcDays(sorted[0], -1);
+    const last = sorted[sorted.length - 1];
+    const to = last > today ? last : today;
+    const pages = await Promise.all(
+      monthsBetween(from, to).map(async (month) => {
+        const resp = await fetch(`${espnScoreboardUrl(config)}?dates=${month}&limit=1000`, {
+          cache: "no-store",
+        });
+        if (!resp.ok) {
+          throw new Error(`ESPN fetch failed for ${month}: ${resp.status} ${resp.statusText}`);
+        }
+        const body = (await resp.json()) as { events?: EspnEvent[] };
+        return body.events ?? [];
+      }),
+    );
+    // A fixture straddling a month edge can be served by both pages; keep one.
+    const seen = new Set<string>();
+    const events = pages.flat().filter((e) => {
+      if (!e.id) return true;
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      return true;
     });
-    if (!resp.ok) {
-      throw new Error(`ESPN fetch failed for ${range}: ${resp.status} ${resp.statusText}`);
-    }
-    const body = (await resp.json()) as { events?: EspnEvent[] };
-    return normalizeEspnEvents(body.events ?? []);
+    return normalizeEspnEvents(events);
   },
 };

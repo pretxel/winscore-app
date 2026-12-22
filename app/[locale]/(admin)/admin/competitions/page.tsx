@@ -1,6 +1,7 @@
 import { PlusIcon, TrophyIcon } from "lucide-react";
 import Link from "next/link";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
 import { SetActiveDialog } from "@/components/admin/set-active-dialog";
@@ -19,6 +20,10 @@ import {
   setStatus,
 } from "./actions";
 
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 const WC_SEED_SLUG = "world-cup-2026";
 
 export default async function AdminCompetitionsPage({
@@ -29,6 +34,9 @@ export default async function AdminCompetitionsPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
 

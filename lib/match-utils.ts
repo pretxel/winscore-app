@@ -323,3 +323,126 @@ export function parseMatchesTab(
 export function isConfirmedMatch(match: TeamPair): boolean {
   return isConfirmedParticipantName(match.home_team) && isConfirmedParticipantName(match.away_team);
 }
+
+// --- Fixture-list windowing -------------------------------------------------
+// A season-long league renders every upcoming fixture: La Liga alone is ~339
+// rows, which serialize to megabytes of HTML plus an equally large RSC payload.
+// The list is therefore capped to a leading window of whole days, with an
+// explicit opt-in to render the rest. Nothing is hidden from the user: the
+// remaining fixtures are one link away, and every filter still spans the full
+// set so the counts stay honest.
+
+export type DaysView = "window" | "all";
+
+// Roughly two matchweeks of a big league. Chosen so the default page stays
+// well under a megabyte while still covering everything a visitor is likely to
+// act on in one sitting.
+export const DEFAULT_DAY_WINDOW_MATCHES = 40;
+
+// Normalize a `?days=` value. Anything but an explicit "all" keeps the default
+// window, matching how the other list filters drop unknown values.
+export function parseDaysParam(raw: string | string[] | undefined): DaysView {
+  if (!raw) return "window";
+  for (const value of Array.isArray(raw) ? raw : [raw]) {
+    if (value.trim().toLowerCase() === "all") return "all";
+  }
+  return "window";
+}
+
+// How far back the window reaches for already-played fixtures: one matchweek.
+// Counted in calendar days rather than day sections, because fixtures cluster
+// weekly — "the last three days with matches" would reach back a month in a
+// league that plays once a week.
+export const DAY_WINDOW_PAST_DAYS = 7;
+
+// Shift a `YYYY-MM-DD` key by whole days, staying in the same string shape so
+// the result compares directly against the other keys.
+function shiftDayKey(key: string, days: number): string {
+  const ms = Date.parse(`${key}T00:00:00Z`) + days * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+// Take whole day sections around today until adding the next would pass
+// `maxMatches`. A day is never split — half a matchday reads as a bug — so the
+// anchor day is always kept even when it alone exceeds the cap.
+//
+// The window is anchored rather than taken from the front because the list
+// includes played fixtures: starting at index zero would open the page on the
+// season's first weekend. `todayKey` is the visitor's local day, in the same
+// `YYYY-MM-DD` shape the day keys use, so string comparison orders them.
+export function windowDayEntries<T>(
+  entries: [string, T[]][],
+  maxMatches: number = DEFAULT_DAY_WINDOW_MATCHES,
+  todayKey?: string,
+): {
+  entries: [string, T[]][];
+  truncated: boolean;
+  hiddenMatches: number;
+  hiddenBefore: number;
+} {
+  if (entries.length === 0) {
+    return { entries: [], truncated: false, hiddenMatches: 0, hiddenBefore: 0 };
+  }
+
+  // First day that is not in the past. With every fixture played, anchor near
+  // the end so the page opens on the most recent results.
+  let anchor = todayKey ? entries.findIndex(([key]) => key >= todayKey) : 0;
+  if (anchor === -1) anchor = entries.length - 1;
+
+  let start = anchor;
+  if (todayKey) {
+    const cutoff = shiftDayKey(todayKey, -DAY_WINDOW_PAST_DAYS);
+    const firstRecent = entries.findIndex(([key]) => key >= cutoff);
+    if (firstRecent !== -1 && firstRecent < start) start = firstRecent;
+  }
+
+  let end = start;
+  let count = 0;
+  for (let i = start; i < entries.length; i++) {
+    const size = entries[i][1].length;
+    if (end > start && count + size > maxMatches) break;
+    count += size;
+    end = i + 1;
+  }
+
+  // Ran out of days ahead with budget to spare — a finished competition, or a
+  // league near its end. Spend the rest going backwards so the page shows a
+  // matchday's worth of results rather than the last fixture alone.
+  if (end === entries.length) {
+    while (start > 0) {
+      const size = entries[start - 1][1].length;
+      if (count + size > maxMatches) break;
+      count += size;
+      start--;
+    }
+  }
+
+  const kept = entries.slice(start, end);
+  const hiddenBefore = entries.slice(0, start).reduce((sum, [, m]) => sum + m.length, 0);
+  const hiddenMatches = entries.slice(end).reduce((sum, [, m]) => sum + m.length, 0);
+  return {
+    entries: kept,
+    truncated: hiddenBefore + hiddenMatches > 0,
+    hiddenMatches,
+    hiddenBefore,
+  };
+}
+
+// --- Countdown scheduling ---------------------------------------------------
+// A fixture list holds dozens of still-pickable rows, each with a countdown.
+// Ticking all of them once a second re-renders the whole list every second even
+// though nothing changes until a kickoff is imminent — on a season-long league
+// that is dozens of timers running for months. Instead, each countdown sleeps
+// until it has something to say.
+
+// Upper bound on a single sleep. Well under setTimeout's ~24.8 day ceiling, so
+// a distant fixture just re-arms a few times instead of overflowing to 1ms.
+export const MAX_COUNTDOWN_SLEEP_MS = 6 * 60 * 60_000;
+
+// How long until this countdown's display could next change, or null when it
+// never will again (kickoff has passed and the row is locked for good).
+export function countdownTickDelayMs(remaining: number, leadWindowMs: number): number | null {
+  if (remaining <= 0) return null;
+  if (remaining <= leadWindowMs) return 1000;
+  return Math.min(remaining - leadWindowMs, MAX_COUNTDOWN_SLEEP_MS);
+}

@@ -1,4 +1,6 @@
+import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
+import { leagueTag } from "@/lib/cache-tags";
 import { forEachLiveLeague } from "@/lib/cron/for-each-league";
 import { env } from "@/lib/env";
 import { generatePendingImagePrompts } from "@/lib/matches/match-image-prompt";
@@ -107,10 +109,18 @@ export async function GET(request: NextRequest) {
       // steps above: score/match writes have already committed, and any failure
       // is logged, never thrown. No-ops when OPENROUTER_API_KEY is unset.
       let summaries = 0;
+      let summaryErrors = 0;
       try {
-        const pass = await generatePendingSummaries(scoped());
+        const pass = await generatePendingSummaries(scoped(), {
+          competitionId: ctx.competitionId,
+        });
         summaries = pass.generated;
+        // Surfaced so a pass that generates nothing is distinguishable from one
+        // with nothing to generate: a dead OpenRouter key errors on every
+        // candidate, which used to be invisible here.
+        summaryErrors = pass.errors;
       } catch (err) {
+        summaryErrors++;
         console.error("[cron:sync-matches] summary generation failed:", err);
       }
 
@@ -137,7 +147,28 @@ export async function GET(request: NextRequest) {
         console.error("[cron:sync-matches] image render request failed:", err);
       }
 
-      return { ...summary, events, emailed, pushed, summaries, imagePrompts, renders };
+      // Drop the league's cached reads (leaderboard, fixtures, tables, match
+      // pages) now that every write of this pass has landed; nothing else
+      // tells the cache that results or scores moved. Stale-while-revalidate:
+      // the next visitor triggers the refresh. Isolated like the steps above.
+      if (ctx.slug) {
+        try {
+          revalidateTag(leagueTag(ctx.slug), "max");
+        } catch (err) {
+          console.error("[cron:sync-matches] cache invalidation failed:", err);
+        }
+      }
+
+      return {
+        ...summary,
+        events,
+        emailed,
+        pushed,
+        summaries,
+        summaryErrors,
+        imagePrompts,
+        renders,
+      };
     });
     leaguesProcessed = n;
 
@@ -155,10 +186,14 @@ export async function GET(request: NextRequest) {
         errors: a.errors + r.errors,
         stale: a.stale + r.stale,
         staleResolved: a.staleResolved + r.staleResolved,
+        rescheduled: a.rescheduled + r.rescheduled,
+        cancelled: a.cancelled + r.cancelled,
+        postponed: a.postponed + r.postponed,
         events: a.events + r.events,
         emailed: a.emailed + r.emailed,
         pushed: a.pushed + r.pushed,
         summaries: a.summaries + r.summaries,
+        summaryErrors: a.summaryErrors + r.summaryErrors,
         imagePrompts: a.imagePrompts + r.imagePrompts,
         renders: a.renders + r.renders,
       }),
@@ -172,10 +207,14 @@ export async function GET(request: NextRequest) {
         errors: 0,
         stale: 0,
         staleResolved: 0,
+        rescheduled: 0,
+        cancelled: 0,
+        postponed: 0,
         events: 0,
         emailed: 0,
         pushed: 0,
         summaries: 0,
+        summaryErrors: 0,
         imagePrompts: 0,
         renders: 0,
       },

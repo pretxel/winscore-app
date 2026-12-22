@@ -1,10 +1,11 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { MANAGED_COMPETITION_COOKIE } from "@/lib/admin/managed-competition";
+import { CATALOG_TAG, leagueTag } from "@/lib/cache-tags";
 import { competitionSchema } from "@/lib/competition-schema";
 import { DEFAULT_LOCALE, isLocale, localePath } from "@/lib/i18n";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -24,6 +25,18 @@ async function assertAdmin() {
     .eq("id", user.id)
     .single();
   if (!profile?.is_admin) throw new Error("Admin only");
+}
+
+// Drop the cached reads a competition-level edit can change: the league's own
+// pages (leaderboard, fixtures, tables, frozen-when-finished) and the catalog.
+// updateTag rather than revalidateTag so the admin's next request is fresh.
+async function invalidateCompetition(
+  admin: ReturnType<typeof createAdminSupabaseClient>,
+  id: string,
+) {
+  updateTag(CATALOG_TAG);
+  const { data } = await admin.from("competitions").select("slug").eq("id", id).maybeSingle();
+  if (data?.slug) updateTag(leagueTag(data.slug));
 }
 
 function formLocale(formData: FormData) {
@@ -105,6 +118,7 @@ export async function updateCompetition(formData: FormData): Promise<void> {
   const { error } = await admin.from("competitions").update(input).eq("id", id);
   if (error) throw dbError(error);
 
+  await invalidateCompetition(admin, id);
   revalidatePath(localePath(locale, `/admin/competitions/${id}`));
   revalidatePath("/admin/competitions");
 }
@@ -118,8 +132,8 @@ export async function setStatus(formData: FormData): Promise<void> {
   const { error } = await admin.from("competitions").update({ status }).eq("id", id);
   if (error) throw new Error(error.message);
 
-  // Blow away public caches and leaderboard tag.
-  revalidateTag("leaderboard", "max");
+  // Blow away public caches, including the league's cached reads.
+  await invalidateCompetition(admin, id);
   revalidatePath("/", "layout");
   revalidatePath("/matches");
   revalidatePath("/admin/competitions");
@@ -185,6 +199,7 @@ export async function finishLeague(formData: FormData): Promise<void> {
   const { error } = await admin.rpc("finish_league", { p_id: id });
   if (error) throw dbError(error);
 
+  await invalidateCompetition(admin, id);
   revalidatePath("/admin/competitions");
   redirect(localePath(locale, "/admin/competitions"));
 }
@@ -198,6 +213,7 @@ export async function restartLeague(formData: FormData): Promise<void> {
   const { error } = await admin.rpc("restart_league", { p_id: id });
   if (error) throw dbError(error);
 
+  await invalidateCompetition(admin, id);
   revalidatePath("/admin/competitions");
   redirect(localePath(locale, "/admin/competitions"));
 }

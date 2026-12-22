@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ActionStatus } from "@/components/admin/action-status";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
 import { FormSection } from "@/components/admin/form-section";
@@ -22,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { VenueImage } from "@/components/venue-image";
+import { getAdminAccess } from "@/lib/admin/access";
 import { getManagedCompetition } from "@/lib/admin/managed-competition";
 import { getStageLabel, hasGroupStage, sortedStages } from "@/lib/competition-schema";
 import { env } from "@/lib/env";
@@ -40,6 +42,10 @@ import {
   setMatchResultDetail,
   syncMatchImageRenderAction,
 } from "../actions";
+
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 type BadgeStatus = "scheduled" | "live" | "final" | "cancelled";
 
@@ -193,6 +199,7 @@ export async function generateMetadata({
 }) {
   const { locale, matchId } = await params;
   const t = await getTranslations({ locale, namespace: "admin" });
+  if ((await getAdminAccess()) !== "admin") return { title: t("title") };
   const admin = createAdminSupabaseClient();
   const { data: match } = await admin
     .from("matches")
@@ -213,6 +220,9 @@ export default async function AdminMatchDetailPage({
   const { locale: raw, matchId } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
   const tFeed = await getTranslations("liveFeed");

@@ -9,6 +9,10 @@ import { Toaster } from "@/components/ui/sonner";
 import { env } from "@/lib/env";
 import { DEFAULT_LOCALE, isLocale } from "@/lib/i18n";
 
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 const manrope = Manrope({
   variable: "--font-manrope",
   subsets: ["latin"],
@@ -130,7 +134,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Tag <html> with the request's resolved locale (middleware sets it) so es/fr
+  // Tag <html> with the request's resolved locale (the proxy sets it) so es/fr
   // pages aren't announced as English to assistive tech and search engines.
   const raw = await getLocale();
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;

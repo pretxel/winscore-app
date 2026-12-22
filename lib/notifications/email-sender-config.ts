@@ -36,13 +36,15 @@ function senderAddress(emailFrom: string): string {
 // in production; outside production the result reports the facts but leaves
 // non-prod behavior unflagged.
 export function checkEmailSenderConfig(
-  config: { emailFrom: string; resendApiKey: string | null } = env,
+  config: { emailFrom: string; resendApiKey: string | null; emailsEnabled?: boolean } = env,
   nodeEnv: string | undefined = process.env.NODE_ENV,
 ): EmailSenderConfigCheck {
   const isSandboxSender = senderAddress(config.emailFrom) === RESEND_SANDBOX_ADDRESS;
   const missingApiKey = !config.resendApiKey;
   const isProduction = nodeEnv === "production";
-  const shouldWarn = isProduction && (isSandboxSender || missingApiKey);
+  // Email switched off on purpose (EMAILS_ENABLED unset) is not a misconfiguration.
+  const deliberatelyOff = config.emailsEnabled === false;
+  const shouldWarn = isProduction && !deliberatelyOff && (isSandboxSender || missingApiKey);
 
   let message: string | null = null;
   if (shouldWarn) {

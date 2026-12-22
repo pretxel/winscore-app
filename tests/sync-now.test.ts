@@ -5,11 +5,13 @@ const redirectMock = vi.fn();
 const runSyncMock = vi.fn();
 const revalidatePathMock = vi.fn();
 const revalidateTagMock = vi.fn();
+const updateTagMock = vi.fn();
 let isAdmin = true;
 
 vi.mock("next/cache", () => ({
   revalidatePath: (...args: unknown[]) => revalidatePathMock(...args),
   revalidateTag: (...args: unknown[]) => revalidateTagMock(...args),
+  updateTag: (...args: unknown[]) => updateTagMock(...args),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -47,7 +49,11 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 // Managed-competition context reads cookies; stub it (active scope).
 vi.mock("@/lib/admin/managed-competition", () => ({
-  getManagedCompetition: vi.fn(async () => ({ id: "comp-1", status: "active" })),
+  getManagedCompetition: vi.fn(async () => ({
+    id: "comp-1",
+    slug: "liga-mx-apertura-2026",
+    status: "active",
+  })),
   assertMatchInManaged: vi.fn(async () => {}),
 }));
 
@@ -67,6 +73,9 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     source: "football-data",
     stale: 0,
     staleResolved: 1,
+    rescheduled: 0,
+    cancelled: 0,
+    postponed: 0,
     ...overrides,
   };
 }
@@ -82,6 +91,7 @@ beforeEach(() => {
   runSyncMock.mockReset();
   revalidatePathMock.mockReset();
   revalidateTagMock.mockReset();
+  updateTagMock.mockReset();
   isAdmin = true;
 });
 
@@ -105,6 +115,9 @@ describe("syncNow", () => {
     expect(params.get("syncErrors")).toBe("0");
     expect(revalidatePathMock).toHaveBeenCalledWith("/matches");
     expect(revalidatePathMock).toHaveBeenCalledWith("/leaderboard");
+    // The cached leaderboard and fixtures are keyed by the league's tag; a
+    // path revalidation alone never reached them.
+    expect(updateTagMock).toHaveBeenCalledWith("league:liga-mx-apertura-2026");
   });
 
   it("surfaces a total failure as syncSource=none instead of silent success", async () => {

@@ -2,6 +2,7 @@ import { ArrowRightIcon, CalendarClockIcon, RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ActionStatus } from "@/components/admin/action-status";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminMatchesTabs } from "@/components/admin/admin-matches-tabs";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { EmptyState } from "@/components/admin/empty-state";
@@ -23,6 +24,10 @@ import { isStaleMatch } from "@/lib/result-sync/staleness";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { confirmKnockoutTeams, saveFixture, syncNow, toggleKnockoutRoundReveal } from "./actions";
+
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -55,6 +60,7 @@ function parseSyncSummaryParams(params: {
       final: count("syncFinal"),
       stale: count("syncStale"),
       staleResolved: count("syncStaleResolved"),
+      rescheduled: count("syncRescheduled"),
       errors: count("syncErrors"),
     },
   };
@@ -70,6 +76,9 @@ export default async function AdminMatchesPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
   const tStatus = await getTranslations("matchStatus");
@@ -196,6 +205,10 @@ export default async function AdminMatchesPage({
                         value={syncSummary.counts.staleResolved}
                       />
                       <SyncStat label={t("syncStale")} value={syncSummary.counts.stale} />
+                      <SyncStat
+                        label={t("syncRescheduled")}
+                        value={syncSummary.counts.rescheduled}
+                      />
                       <SyncStat label={t("syncErrors")} value={syncSummary.counts.errors} />
                     </dl>
                   </ActionStatus>

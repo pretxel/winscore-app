@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const revalidatePathMock = vi.fn();
 const revalidateTagMock = vi.fn();
+const updateTagMock = vi.fn();
 const redirectMock = vi.fn();
 
 vi.mock("next/cache", () => ({
   revalidatePath: (...a: unknown[]) => revalidatePathMock(...a),
   revalidateTag: (...a: unknown[]) => revalidateTagMock(...a),
+  updateTag: (...a: unknown[]) => updateTagMock(...a),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (...a: unknown[]) => redirectMock(...a),
@@ -60,6 +62,7 @@ vi.mock("@/lib/supabase/admin", () => ({
               }),
             };
           },
+          update: () => ({ eq: async () => ({ error: null }) }),
           select: () => q,
           eq: () => q,
           maybeSingle: async () => ({ data: state.competitionRow, error: null }),
@@ -107,6 +110,8 @@ function validCreateForm(): FormData {
 beforeEach(() => {
   vi.resetModules();
   revalidatePathMock.mockReset();
+  revalidateTagMock.mockReset();
+  updateTagMock.mockReset();
   redirectMock.mockReset();
   state.insertPayload = null;
   state.competitionRow = null;
@@ -153,5 +158,36 @@ describe("deleteCompetition guardrails", () => {
     const { deleteCompetition } = await import("@/app/[locale]/(admin)/admin/competitions/actions");
     await deleteCompetition(form());
     expect(state.deleted).toBe(true);
+  });
+});
+
+describe("competition-level edits drop the league's cached reads", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+
+  it("setStatus invalidates the league and the catalog", async () => {
+    state.competitionRow = { slug: "la-liga-2026-2027" };
+    const { setStatus } = await import("@/app/[locale]/(admin)/admin/competitions/actions");
+    const fd = new FormData();
+    fd.set("id", ID);
+    fd.set("status", "finished");
+
+    await setStatus(fd);
+
+    expect(updateTagMock).toHaveBeenCalledWith("league:la-liga-2026-2027");
+    expect(updateTagMock).toHaveBeenCalledWith("catalog");
+    // The old tag no cached reader carries is gone.
+    expect(revalidateTagMock).not.toHaveBeenCalledWith("leaderboard", expect.anything());
+  });
+
+  it("restartLeague invalidates the league it reset", async () => {
+    state.competitionRow = { slug: "liga-mx-apertura-2026" };
+    const { restartLeague } = await import("@/app/[locale]/(admin)/admin/competitions/actions");
+    const fd = new FormData();
+    fd.set("id", ID);
+    fd.set("locale", "es");
+
+    await restartLeague(fd);
+
+    expect(updateTagMock).toHaveBeenCalledWith("league:liga-mx-apertura-2026");
   });
 });

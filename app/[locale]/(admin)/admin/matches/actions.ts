@@ -1,10 +1,11 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { applyKnockoutTeamConfirmation } from "@/lib/admin/confirm-knockout-teams";
 import { assertMatchInManaged, getManagedCompetition } from "@/lib/admin/managed-competition";
+import { leagueTag } from "@/lib/cache-tags";
 import type { Json } from "@/lib/database.types";
 import { DEFAULT_LOCALE, isLocale, localePath } from "@/lib/i18n";
 import { generateMatchImagePrompt } from "@/lib/matches/match-image-prompt";
@@ -56,16 +57,19 @@ async function assertAdmin() {
   if (!profile?.is_admin) throw new Error("Admin only");
 }
 
-// Public surfaces show the ACTIVE competition, so only revalidate them when the
-// managed competition is the active one. The admin list is always revalidated.
-function revalidateAfterMutation(managedIsActive: boolean, matchPath?: string) {
+// The league's cached reads (leaderboard, fixtures, tables, bracket, match
+// pages) are dropped on every mutation, so the admin sees the edit on their
+// next request. Public surfaces show the ACTIVE competition, so the paths are
+// only revalidated when the managed competition is the active one. The admin
+// list is always revalidated.
+function revalidateAfterMutation(managed: { slug: string; status: string }, matchPath?: string) {
+  updateTag(leagueTag(managed.slug));
   revalidatePath("/admin/matches");
-  if (!managedIsActive) return;
+  if (managed.status !== "active") return;
   if (matchPath) revalidatePath(matchPath);
   revalidatePath("/matches");
   revalidatePath("/my-picks");
   revalidatePath("/leaderboard");
-  revalidateTag("leaderboard", "max");
 }
 
 export async function saveFixture(formData: FormData) {
@@ -146,7 +150,7 @@ export async function saveFixture(formData: FormData) {
     if (error) throw new Error(error.message);
   }
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
 }
 
 // Detail-page wrapper around `saveFixture`. `saveFixture` is the shared save
@@ -201,7 +205,7 @@ export async function setMatchResult(formData: FormData): Promise<void> {
   });
   if (rpcError) throw new Error(rpcError.message);
 
-  revalidateAfterMutation(managed.status === "active", `/matches/${parsed.match_id}`);
+  revalidateAfterMutation(managed, `/matches/${parsed.match_id}`);
 }
 
 // Detail-page wrapper around `setMatchResult`. Runs the same validated update +
@@ -230,7 +234,7 @@ export async function forceRecompute(formData: FormData) {
   const { error } = await admin.rpc("compute_match_scores", { p_match_id: match_id });
   if (error) throw new Error(error.message);
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
 }
 
 // Detail-page wrapper around `forceRecompute`. Reruns the score RPC, then
@@ -261,7 +265,7 @@ export async function syncNow(formData: FormData): Promise<void> {
 
   const summary = await runSync({ competitionId: managed.id });
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
 
   const params = new URLSearchParams({
     tab: "sync",
@@ -271,6 +275,7 @@ export async function syncNow(formData: FormData): Promise<void> {
     syncFinal: String(summary.final),
     syncStale: String(summary.stale),
     syncStaleResolved: String(summary.staleResolved),
+    syncRescheduled: String(summary.rescheduled),
     syncErrors: String(summary.errors),
   });
   redirect(localePath(locale, `/admin/matches?${params.toString()}`));
@@ -291,7 +296,7 @@ export async function confirmKnockoutTeams(formData: FormData): Promise<void> {
 
   const result = await applyKnockoutTeamConfirmation(managed.id);
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
 
   const params = new URLSearchParams({
     tab: "sync",
@@ -335,7 +340,7 @@ export async function toggleKnockoutRoundReveal(formData: FormData): Promise<voi
     .eq("id", managed.id);
   if (error) throw new Error(`Failed to update competition format: ${error.message}`);
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
   redirect(localePath(locale, "/admin/matches"));
 }
 
@@ -372,7 +377,7 @@ export async function resendResultEmails(formData: FormData): Promise<void> {
 
   const summary = await forceDispatchResultEmails(match_id);
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
 
   params.set("resendEmailed", String(summary.emailed));
   params.set("resendFailed", String(summary.failed));
@@ -411,7 +416,7 @@ export async function summarizeMatch(formData: FormData): Promise<void> {
   }
 
   // A fresh recap surfaces on the public match page when the managed comp is active.
-  revalidateAfterMutation(managed.status === "active", `/matches/${match_id}`);
+  revalidateAfterMutation(managed, `/matches/${match_id}`);
   redirect(localePath(locale, `/admin/matches/${match_id}?${params.toString()}`));
 }
 
@@ -489,7 +494,7 @@ export async function regenerateMatchSummary(formData: FormData): Promise<void> 
   }
 
   // A draft does not change the public view; revalidate the admin surfaces.
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -539,7 +544,7 @@ export async function setActiveSummaryVersion(formData: FormData): Promise<void>
   }
 
   // The newly active version surfaces publicly when the managed comp is active.
-  revalidateAfterMutation(managed.status === "active", `/matches/${parsed.match_id}`);
+  revalidateAfterMutation(managed, `/matches/${parsed.match_id}`);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -580,7 +585,7 @@ export async function deleteSummaryVersion(formData: FormData): Promise<void> {
     params.set("deleteResult", "error");
   }
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -622,7 +627,7 @@ export async function generateMatchImagePromptAction(formData: FormData): Promis
     params.set("imagePromptResult", "error");
   }
 
-  revalidateAfterMutation(managed.status === "active", `/matches/${parsed.match_id}`);
+  revalidateAfterMutation(managed, `/matches/${parsed.match_id}`);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -663,7 +668,7 @@ export async function renderMatchImageAction(formData: FormData): Promise<void> 
     params.set("renderResult", "error");
   }
 
-  revalidateAfterMutation(managed.status === "active", `/matches/${parsed.match_id}`);
+  revalidateAfterMutation(managed, `/matches/${parsed.match_id}`);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -703,7 +708,7 @@ export async function syncMatchImageRenderAction(formData: FormData): Promise<vo
     params.set("syncRenderResult", "error");
   }
 
-  revalidateAfterMutation(managed.status === "active", `/matches/${parsed.match_id}`);
+  revalidateAfterMutation(managed, `/matches/${parsed.match_id}`);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -759,7 +764,7 @@ export async function generateAndRenderImageAction(formData: FormData): Promise<
     params.set("comboResult", "error");
   }
 
-  revalidateAfterMutation(managed.status === "active", `/matches/${parsed.match_id}`);
+  revalidateAfterMutation(managed, `/matches/${parsed.match_id}`);
   redirect(localePath(locale, `/admin/matches/${parsed.match_id}?${params.toString()}`));
 }
 
@@ -774,7 +779,7 @@ export async function deleteMatch(formData: FormData) {
   const { error } = await admin.from("matches").delete().eq("id", id);
   if (error) throw new Error(error.message);
 
-  revalidateAfterMutation(managed.status === "active");
+  revalidateAfterMutation(managed);
 }
 
 // Detail-page wrapper around `deleteMatch`. After the row is gone the detail

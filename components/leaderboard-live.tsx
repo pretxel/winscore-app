@@ -20,12 +20,16 @@ const REFETCH_DEBOUNCE_MS = 750;
 // a manual reload. The view stays the source of truth for ranks, tie-breaks,
 // and admin exclusion — this component never re-derives ranks on the client.
 // If Realtime never connects or a re-fetch errors, it silently keeps the
-// initial SSR rows.
+// initial SSR rows. The client is scoped to `league`: the view resolves its
+// competition from the x-league header, and without it every league's page
+// would be overwritten with the default competition's board.
 export function LeaderboardLive({
+  league,
   initialRows,
   currentUserId,
   labels,
 }: {
+  league: string;
   initialRows: BoardRow[];
   currentUserId?: string | null;
   labels: LeaderboardLabels;
@@ -33,7 +37,7 @@ export function LeaderboardLive({
   const [rows, setRows] = useState<BoardRow[]>(initialRows);
 
   useEffect(() => {
-    const supabase = createBrowserSupabaseClient();
+    const supabase = createBrowserSupabaseClient(league);
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -56,7 +60,7 @@ export function LeaderboardLive({
     }
 
     const channel = supabase
-      .channel("leaderboard-scores")
+      .channel(`leaderboard-scores:${league}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "scores" }, scheduleRefetch)
       .subscribe();
 
@@ -65,7 +69,7 @@ export function LeaderboardLive({
       if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [league]);
 
   return <LeaderboardTable rows={rows} currentUserId={currentUserId} labels={labels} />;
 }

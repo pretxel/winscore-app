@@ -2,6 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { CompetitionForm } from "@/components/admin/competition-form";
 import { SetActiveDialog } from "@/components/admin/set-active-dialog";
@@ -11,6 +12,10 @@ import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { updateCompetition } from "../actions";
 
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export default async function EditCompetitionPage({
   params,
 }: {
@@ -19,6 +24,9 @@ export default async function EditCompetitionPage({
   const { locale: raw, id } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
 
@@ -53,16 +61,24 @@ export default async function EditCompetitionPage({
           <AdminPageHeader
             title={row.name}
             actions={
-              row.status === "active" ? (
-                <Badge>{t("competitions.badgeActive")}</Badge>
-              ) : (
-                <SetActiveDialog
-                  id={row.id}
-                  name={row.name}
-                  currentActiveName={activeName}
-                  hasFixtures={hasFixtures}
-                />
-              )
+              <>
+                <Link
+                  href={localePath(locale, `/admin/competitions/${row.id}/phases`)}
+                  className="border-border hover:bg-secondary inline-flex min-h-9 items-center gap-1 rounded-md border px-3 text-sm font-medium transition-colors"
+                >
+                  {t("phases.openPhases")}
+                </Link>
+                {row.status === "active" ? (
+                  <Badge>{t("competitions.badgeActive")}</Badge>
+                ) : (
+                  <SetActiveDialog
+                    id={row.id}
+                    name={row.name}
+                    currentActiveName={activeName}
+                    hasFixtures={hasFixtures}
+                  />
+                )}
+              </>
             }
           />
         </div>

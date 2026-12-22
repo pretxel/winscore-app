@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { SubmitButton } from "@/components/admin/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,10 @@ import { isLocale } from "@/lib/i18n";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { assignFixtureToRound, closeRound, createRound, markRoundReviewed } from "./actions";
 
+// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Competition Rounds — Admin",
 };
@@ -21,6 +26,10 @@ export const metadata: Metadata = {
 export default async function RoundsPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : "en";
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
+
   const t = await getTranslations({ locale, namespace: "admin" });
   const _common = await getTranslations({ locale, namespace: "common" });
 

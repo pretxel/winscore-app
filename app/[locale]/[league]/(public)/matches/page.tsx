@@ -1,6 +1,7 @@
 import { CheckCircle2Icon, ChevronRightIcon, MapPinIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { after } from "next/server";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Suspense } from "react";
 import { LocalTime } from "@/components/local-time";
@@ -9,28 +10,31 @@ import { MatchLockCountdown } from "@/components/match-lock-countdown";
 import { MatchRoundFilter } from "@/components/match-round-filter";
 import { MatchStateBadge } from "@/components/match-state-badge";
 import { MatchStatusFilter } from "@/components/match-status-filter";
-
 import { NeedsPickToggle } from "@/components/needs-pick-toggle";
 import { PendingPicksNudge } from "@/components/pending-picks-nudge";
+import { TeamCrest } from "@/components/team-crest";
 import { TimezoneSync } from "@/components/timezone-sync";
-import { getLeagueFromContext } from "@/lib/competition";
 import { getStageLabel, revealedKnockoutStageKeys, sortedStages } from "@/lib/competition-schema";
 import type { MatchRow } from "@/lib/db";
 import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
 import {
+  DEFAULT_DAY_WINDOW_MATCHES,
   dayKeyForTimeZone,
   formatDayKeyLabel,
   isClosingSoon,
   isConfirmedMatch,
   isLocked,
   needsPick,
+  parseDaysParam,
   parsePicksParam,
   parseRoundParam,
   parseStatusParam,
   soonestPickableMatch,
   stagesPresent,
   statusBucket,
+  windowDayEntries,
 } from "@/lib/match-utils";
+import { getCachedLeague, getCachedLeagueFixtures } from "@/lib/public-data";
 import { maybeScheduleOpportunisticSync } from "@/lib/result-sync/opportunistic";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { persistTimeZoneForCurrentUser, readTimeZoneCookie } from "@/lib/timezone";
@@ -46,14 +50,16 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale, league } = await params;
   const t = await getTranslations({ locale, namespace: "matches" });
-  const comp = await getLeagueFromContext({ slug: league });
+  const comp = await getCachedLeague(league);
+  const tCommon = await getTranslations({ locale, namespace: "common" });
+  const leagueName = comp?.name ?? tCommon("thisLeague");
   return {
     title: comp ? `${t("title")} · ${comp.short_name}` : t("title"),
-    description: t("description"),
+    description: t("description", { league: leagueName }),
     alternates: { canonical: `/${league}/matches` },
     openGraph: {
       title: t("ogTitle"),
-      description: t("ogDescription"),
+      description: t("ogDescription", { league: leagueName }),
       url: `/${league}/matches`,
       type: "website",
     },
@@ -78,26 +84,46 @@ export default async function MatchesPage({
     status?: string | string[];
     picks?: string | string[];
     round?: string | string[];
+    days?: string | string[];
   }>;
 }) {
   const { locale: raw, league } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
 
-  const { status: statusParam, picks: picksParam, round: roundParam } = await searchParams;
+  const {
+    status: statusParam,
+    picks: picksParam,
+    round: roundParam,
+    days: daysParam,
+  } = await searchParams;
 
-  const t = await getTranslations("matches");
-  const activeCompetition = await getLeagueFromContext({ slug: league });
-  const format = activeCompetition?.format ?? null;
-
+  // These four are independent, so they overlap rather than queue up.
   // League-scoped client: the x-league header resolves active_competition_id()
   // so every competition-scoped read below targets this route's league.
-  const supabase = await createServerSupabaseClient(league);
-  const { data: matches, error } = await supabase
-    .from("matches")
-    .select("*")
-    .eq("competition_id", activeCompetition?.id ?? "")
-    .order("kickoff_at", { ascending: true });
+  const [t, activeCompetition, supabase, timeZone] = await Promise.all([
+    getTranslations("matches"),
+    getCachedLeague(league),
+    createServerSupabaseClient(league),
+    readTimeZoneCookie(),
+  ]);
+  const format = activeCompetition?.format ?? null;
+
+  // Explicit column list rather than `*`: a season's fixture list is hundreds
+  // of rows, and the audit/provider columns the page never reads are pure
+  // transfer cost between Postgres and the render.
+  // The fixture list and the viewer are independent, so they resolve together
+  // rather than one after the other.
+  // The fixture list is the same for every visitor, so it comes from the
+  // league's cache entry; only the viewer is per-request, and the two resolve
+  // together.
+  const [fixtures, userRes] = await Promise.all([
+    getCachedLeagueFixtures(league, activeCompetition?.id ?? ""),
+    supabase.auth.getUser(),
+  ]);
+  const matches = fixtures.matches;
+  const error = fixtures.error ? { message: fixtures.error } : null;
+  const user = userRes.data.user;
 
   if (error) {
     // Log the raw cause server-side for diagnostics; never surface exception
@@ -136,14 +162,14 @@ export default async function MatchesPage({
   // Safety net for the daily cron: if a kicked-off match still has no result
   // hours later, run a result sync after this response is sent. Costs the
   // render an in-memory scan only; debounced inside.
-  maybeScheduleOpportunisticSync(list);
+  maybeScheduleOpportunisticSync(list, {
+    slug: league,
+    competitionId: activeCompetition?.id ?? "",
+  });
 
   // Only signed-in requests pay for the per-user pick lookup; anonymous
   // visitors get the list unchanged. RLS (predictions_select_own) scopes the
   // read to the current user.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
   let pickedIds = new Set<string>();
   if (user) {
     const { data: picks } = await supabase
@@ -182,14 +208,13 @@ export default async function MatchesPage({
   };
 
   const statusFilter = parseStatusParam(statusParam);
-  // Default (no status filter): hide finished fixtures (final/cancelled) so the
-  // list leads with what's still actionable; the `final` card opts them back in.
+  // Default (no status filter): every fixture, played ones included. The list is
+  // a season calendar, so hiding results made it impossible to look back at a
+  // matchday from the page that lists it. The window below opens on today, so
+  // the played fixtures sit above the fold rather than in front of it.
   const statusFiltered = statusFilter
     ? scoped.filter((m) => statusBucket(m) === statusFilter)
-    : scoped.filter((m) => {
-        const bucket = statusBucket(m);
-        return bucket !== "final" && bucket !== "cancelled";
-      });
+    : scoped;
 
   // The picks filter exists only for signed-in users; an anonymous request
   // carrying `?picks=needed` is silently ignored.
@@ -201,9 +226,9 @@ export default async function MatchesPage({
 
   const isFiltered = statusFilter !== null || picksNeeded || selectedRound !== null;
 
-  // Default view is empty only because every in-scope fixture is finished:
-  // guide to the Final filter instead of the generic "no matches" state.
-  const allFinishedDefault = !isFiltered && filtered.length === 0 && stats.final > 0;
+  // The default view now includes finished fixtures, so it can only be empty
+  // when the league has no fixtures at all.
+  const allFinishedDefault = false;
 
   // First-pick lead state (QW8): a signed-in user who has made zero picks and
   // has no filter active gets an inviting nudge toward the soonest still-open
@@ -217,10 +242,11 @@ export default async function MatchesPage({
   // cookie (set client-side by <TimezoneSync/>); until it's known we key by UTC
   // for a deterministic first render. Source order is kickoff_at ASC, so the
   // Map's insertion order keeps the day sections chronological.
-  const timeZone = await readTimeZoneCookie();
   // Best-effort: mirror the detected zone onto the signed-in user's profile so
-  // the reminder crons can bucket them to ~7am local. Never blocks the render.
-  await persistTimeZoneForCurrentUser(timeZone);
+  // the reminder crons can bucket them to ~7am local. It is a read plus a write
+  // that nothing on this page depends on, so it runs after the response is
+  // sent rather than in front of it.
+  if (user) after(() => persistTimeZoneForCurrentUser(timeZone));
   const dayKey = dayKeyForTimeZone(timeZone);
   const byDay = new Map<string, MatchRow[]>();
   for (const m of filtered) {
@@ -230,7 +256,27 @@ export default async function MatchesPage({
     byDay.set(key, arr);
   }
 
-  const dayEntries = [...byDay.entries()];
+  // Render a leading window of whole days by default; `?days=all` opts into the
+  // rest. Filters and counts above still span every fixture, so this only
+  // bounds how much markup one response carries.
+  const daysView = parseDaysParam(daysParam);
+  const allDayEntries = [...byDay.entries()];
+  // Anchored on the visitor's today, so the page opens on the current matchday
+  // with the last week of results above it, not on the season's opening day.
+  const windowed = windowDayEntries(
+    allDayEntries,
+    DEFAULT_DAY_WINDOW_MATCHES,
+    dayKey(new Date().toISOString()),
+  );
+  const dayEntries = daysView === "all" ? allDayEntries : windowed.entries;
+  const hiddenMatches = daysView === "all" ? 0 : windowed.hiddenMatches;
+  const hiddenBefore = daysView === "all" ? 0 : windowed.hiddenBefore;
+  const showAllHref = `${localePath(locale, `/${league}/matches`)}?${new URLSearchParams({
+    ...(statusFilter ? { status: statusFilter } : {}),
+    ...(selectedRound ? { round: selectedRound } : {}),
+    ...(picksNeeded ? { picks: "needed" } : {}),
+    days: "all",
+  }).toString()}`;
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-10">
@@ -335,17 +381,26 @@ export default async function MatchesPage({
       ) : null}
 
       <div className="space-y-12">
+        {hiddenBefore > 0 ? (
+          <div className="text-center">
+            <Link
+              href={showAllHref}
+              className="border-border bg-card font-heading text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center rounded-full border px-5 text-sm font-medium tracking-tight transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {t("showEarlier", { count: hiddenBefore })}
+            </Link>
+          </div>
+        ) : null}
         {dayEntries.map(([day, dayMatches], idx) => {
-          // A day defaults to collapsed only once every fixture in it is done
-          // (final or cancelled); any day still holding a scheduled, locked, or
-          // live match defaults to expanded. The client shell overrides this
-          // with the user's stored per-day choice after mount.
-          const dayDone = dayMatches.every((m) => m.status === "final" || m.status === "cancelled");
+          // Every day opens by default, played ones included: the list is a
+          // season calendar, and a collapsed matchday is a hidden result. The
+          // section stays collapsible, and the client shell still restores the
+          // visitor's own per-day choice after mount.
           return (
             <MatchDaySection
               key={day}
               dayKey={day}
-              defaultOpen={!dayDone}
+              defaultOpen
               matchday={t("matchday", { n: String(idx + 1).padStart(2, "0") })}
               dateNode={formatDayKeyLabel(day, locale)}
               countLabel={t("matchCount", { count: dayMatches.length })}
@@ -388,6 +443,17 @@ export default async function MatchesPage({
             </MatchDaySection>
           );
         })}
+
+        {hiddenMatches > 0 ? (
+          <div className="text-center">
+            <Link
+              href={showAllHref}
+              className="border-border bg-card font-heading text-foreground hover:bg-muted/50 focus-visible:ring-ring inline-flex min-h-10 items-center rounded-full border px-5 text-sm font-medium tracking-tight transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {t("showAllRemaining", { count: hiddenMatches })}
+            </Link>
+          </div>
+        ) : null}
 
         {filtered.length === 0 ? (
           <div className="border-border bg-muted/30 rounded-xl border border-dashed p-10 text-center">
@@ -496,9 +562,7 @@ function MatchRowCard({
           <LocalTime iso={match.kickoff_at} format="time" />
         </span>
       </div>
-
       <div aria-hidden className="bg-border hidden h-10 w-px sm:block" />
-
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="border-border bg-secondary text-muted-foreground rounded-sm border px-1.5 py-0.5 font-mono text-[10px] tracking-[0.16em] uppercase">
@@ -515,12 +579,14 @@ function MatchRowCard({
         </div>
         <div className="font-heading text-foreground mt-1.5 flex min-w-0 flex-col gap-1 text-base font-semibold tracking-tight sm:flex-row sm:items-center sm:gap-2 sm:text-lg">
           <span className="flex min-w-0 items-center gap-2">
+            <TeamCrest team={match.home_team} />
             <span className="truncate">{match.home_team}</span>
           </span>
           <span className="text-muted-foreground hidden text-xs font-medium tracking-[0.18em] uppercase sm:inline">
             vs
           </span>
           <span className="flex min-w-0 items-center gap-2">
+            <TeamCrest team={match.away_team} />
             <span className="truncate">{match.away_team}</span>
           </span>
         </div>
@@ -531,7 +597,6 @@ function MatchRowCard({
           </div>
         ) : null}
       </div>
-
       <div className="flex shrink-0 items-center gap-1.5 text-right">
         {!confirmed ? (
           <div className="text-muted-foreground hidden font-mono text-[10px] tracking-[0.2em] uppercase sm:block">

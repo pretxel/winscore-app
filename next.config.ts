@@ -4,9 +4,18 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./i18n.ts");
 
 const nextConfig: NextConfig = {
+  // Partial Prerendering: each route ships a static shell, cached sections are
+  // included in it, and request-bound content streams behind Suspense. Reading
+  // cookies inside a Suspense boundary no longer makes a whole route dynamic,
+  // which is what kept every public page rendering per request.
+  cacheComponents: true,
   // Emit .next/standalone (server.js + traced node_modules) for a slim Docker
-  // runtime image. Ignored by Vercel, which uses its own build output.
-  output: "standalone",
+  // runtime image. Off on Vercel: since Next 16.3 the Vercel build adapter owns
+  // file tracing and no longer writes .next/next-server.js.nft.json, which the
+  // standalone writer reads after the adapter runs, so every Vercel build
+  // failed with ENOENT on that file. Vercel packages functions from the
+  // adapter output and never used the standalone directory anyway.
+  output: process.env.VERCEL ? undefined : "standalone",
   // The OG image routes read subsetted brand fonts from assets/og/ at request
   // time via readFile. Output file tracing can't infer dynamic reads, so list
   // the assets explicitly to guarantee they ship with the serverless bundles.
@@ -19,7 +28,7 @@ const nextConfig: NextConfig = {
   // sniffing, referrer leakage, and unused browser capabilities.
   //
   // No Content-Security-Policy here on purpose — Next injects inline bootstrap
-  // scripts, so a CSP needs per-request nonces via proxy/middleware rather than
+  // scripts, so a CSP needs per-request nonces via the proxy rather than
   // a static header, and a wrong one takes the whole site down.
   async headers() {
     return [
