@@ -97,13 +97,15 @@ describe("buildInitializeWagerRoundInstruction", () => {
         maxParticipants: 100,
         maxTotalStake: 1_000_000n,
         settlementAuthority: A("5WReDH2phKadrF1f6jzx7ddscKZVbtoZsNgZ2Egt1NuB"),
+        stakeBaseUnits: 42n,
       },
     );
 
     const data = ix.data as Uint8Array;
     expect([...data.slice(0, 8)]).toEqual([...INITIALIZE_WAGER_ROUND_DISCRIMINATOR]);
-    // 8 disc + 16 group + 16 round + 8 closes + 8 refund + 2 maxpart + 8 maxstake + 32 authority
-    expect(data.length).toBe(98);
+    // 8 disc + 16 group + 16 round + 8 closes + 8 refund + 2 maxpart + 8 maxstake + 32 authority + 8 stake
+    expect(data.length).toBe(106);
+    expect([...data.slice(98)]).toEqual([42, 0, 0, 0, 0, 0, 0, 0]);
     expect(ix.accounts?.length).toBe(9);
     expect(ix.accounts?.[8].address).toBe(ASSOCIATED_TOKEN_PROGRAM_ADDRESS);
   });

@@ -125,6 +125,8 @@ export interface InitializeWagerRoundArgs {
   maxParticipants: number;
   maxTotalStake: bigint;
   settlementAuthority: Address;
+  /** Exact deposit every entrant must make; `enter` rejects any other amount. */
+  stakeBaseUnits: bigint;
 }
 
 const initializeArgsEncoder = getStructEncoder([
@@ -135,6 +137,7 @@ const initializeArgsEncoder = getStructEncoder([
   ["maxParticipants", getU16Encoder()],
   ["maxTotalStake", getU64Encoder()],
   ["settlementAuthority", getAddressEncoder()],
+  ["stakeBaseUnits", getU64Encoder()],
 ]);
 
 export function buildInitializeWagerRoundInstruction(
@@ -195,7 +198,7 @@ export interface SettleArgs {
   /** 32-byte Merkle root over the winner claim leaves. */
   merkleRoot: Uint8Array;
   winnerCount: number;
-  /** Must equal the vault's token balance, or the program rejects the settle. */
+  /** Must equal the round's on-chain pot total, or the program rejects the settle. */
   totalDistributable: bigint;
 }
 

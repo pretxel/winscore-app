@@ -8,7 +8,7 @@
  * Usage:
  *   pnpm tsx scripts/init-wager-round.ts \
  *     --group <group-uuid> --round <round-uuid> \
- *     --closes-at <unix-seconds> [--settlement <pubkey>]
+ *     --closes-at <unix-seconds> --stake <base-units> [--settlement <pubkey>]
  *
  * Env:
  *   WAGER_AUTHORITY_KEYPAIR  devnet keypair as inline JSON byte array OR a path to a
@@ -47,8 +47,11 @@ async function main() {
   const groupId = arg("group");
   const roundId = arg("round");
   const closesAt = arg("closes-at");
-  if (!groupId || !roundId || !closesAt) {
-    throw new Error("Required: --group <uuid> --round <uuid> --closes-at <unix-seconds>");
+  const stake = arg("stake");
+  if (!groupId || !roundId || !closesAt || !stake) {
+    throw new Error(
+      "Required: --group <uuid> --round <uuid> --closes-at <unix-seconds> --stake <base-units>",
+    );
   }
 
   const keypairEnv = process.env.WAGER_AUTHORITY_KEYPAIR;
@@ -81,6 +84,7 @@ async function main() {
     authority: authority.address,
     settlementAuthority,
     closesAt: BigInt(closesAt),
+    stakeBaseUnits: BigInt(stake),
   });
 
   const rpc = createSolanaRpc(rpcUrl);

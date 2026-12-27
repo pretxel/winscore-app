@@ -54,4 +54,6 @@ pub enum WagerError {
     NotRefundable,
     #[msg("Round must be cancelled or timed out for refund")]
     RefundNotAvailable,
+    #[msg("Rent recipient does not match the round")]
+    InvalidRentRecipient,
 }

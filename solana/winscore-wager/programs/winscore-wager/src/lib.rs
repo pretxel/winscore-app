@@ -24,10 +24,12 @@ pub mod winscore_wager {
         max_participants: u16,
         max_total_stake: u64,
         settlement_authority: Pubkey,
+        stake_base_units: u64,
     ) -> Result<()> {
         instructions::initialize_wager_round::handle_initialize_wager_round(
             ctx, group_id, round_id, closes_at, refund_timeout,
             max_participants, max_total_stake, settlement_authority,
+            stake_base_units,
         )
     }
 

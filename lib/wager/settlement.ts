@@ -3,7 +3,7 @@
  *
  * The chain enforces the invariants that matter (only the settlement authority
  * may settle, only from Locked, exactly once, and total_distributable must equal
- * the vault balance). These checks exist so an operator sees why a round is not
+ * the recorded pot). These checks exist so an operator sees why a round is not
  * settleable yet instead of a failed simulation, and so results have had time to
  * be corrected before they are committed irreversibly.
  */

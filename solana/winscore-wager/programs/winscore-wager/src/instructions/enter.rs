@@ -80,6 +80,10 @@ pub fn handle_enter(
         WagerError::EntryClosed
     );
     require!(
+        stake_base_units == wager_round.stake_base_units,
+        WagerError::InvalidStakeAmount
+    );
+    require!(
         wager_round.participant_count < wager_round.max_participants,
         WagerError::ParticipantLimitReached
     );

@@ -115,7 +115,7 @@ export async function buildSettlementManifest(
     winners.map((w) => ({ userId: w.userId, walletPubkey: w.walletPubkeyBytes })),
   );
 
-  // The program rejects a settle whose total_distributable != the vault balance,
+  // The program rejects a settle whose total_distributable != the recorded pot,
   // so a manifest that loses or invents base units is unsettleable. Fail here
   // rather than on chain.
   if (!verifyPotConservation(potTotal, allocations)) {
