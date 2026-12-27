@@ -3,6 +3,7 @@ import { type Address, getAddressEncoder } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import {
   type ExpectedRound,
+  readPotTotal,
   WAGER_ROUND_DISCRIMINATOR,
   WAGER_ROUND_SIZE,
   wagerRoundMismatch,
@@ -41,6 +42,7 @@ function encode(round: ExpectedRound): Uint8Array {
     approved_mint: pubkey(round.mint),
     approved_token_program: pubkey(round.tokenProgram),
     stake_base_units: new Uint8Array(new BigUint64Array([round.stakeBaseUnits]).buffer),
+    pot_total: new Uint8Array(new BigUint64Array([77n]).buffer),
   };
   const { fields } = idl.types.find((t: { name: string }) => t.name === "WagerRound").type;
   const parts: number[] = [...WAGER_ROUND_DISCRIMINATOR];
@@ -59,6 +61,7 @@ describe("wagerRoundMismatch", () => {
 
   it("accepts the round this server would create", () => {
     expect(wagerRoundMismatch(PROGRAM, PROGRAM, encode(expected), expected)).toBeNull();
+    expect(readPotTotal(encode(expected))).toBe(77n);
   });
 
   it.each([

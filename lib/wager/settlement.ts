@@ -8,7 +8,7 @@
  * be corrected before they are committed irreversibly.
  */
 
-import { address } from "@solana/kit";
+import { address, createSolanaRpc } from "@solana/kit";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { loadWagerAuthoritySigner } from "@/lib/wager/authority";
 import { bytesToBytea, requireBytea } from "@/lib/wager/bytea";
@@ -22,6 +22,9 @@ import {
   deriveVaultAta,
   deriveWagerRoundPda,
 } from "@/lib/wager/pda";
+import { reconcileWagerEntries } from "@/lib/wager/reconciler";
+import { checkOnChainRound, expectedRoundAuthorities } from "@/lib/wager/round-account";
+import { refreshRoundTotals } from "@/lib/wager/round-totals";
 import { sendAndConfirmInstructions } from "@/lib/wager/send-transaction";
 
 const CORRECTION_DELAY_MS = 3600_000; // 1 hour for Devnet
@@ -115,6 +118,54 @@ export async function checkSettlementReadiness(
   return { ready: true };
 }
 
+/**
+ * Make the recorded pot match the one on chain, which is what `settle` pays out.
+ *
+ * Every deposit is co-signed for an intent, so a gap means a deposit nobody
+ * reported. Look for those before giving up.
+ */
+export async function syncRoundPot(wagerRoundId: string): Promise<void> {
+  const { data: round } = await createAdminSupabaseClient()
+    .from("wager_rounds")
+    .select(
+      "group_id, round_id, approved_mint, approved_token_program, stake_base_units, closes_at",
+    )
+    .eq("id", wagerRoundId)
+    .single();
+  if (!round) throw new Error("Wager round not found");
+  // Entries can still arrive; the readiness check reports this.
+  if (new Date(round.closes_at).getTime() > Date.now()) return;
+
+  const { authority, settlementAuthority } = await expectedRoundAuthorities();
+  const pda = await deriveWagerRoundPda(round.group_id, round.round_id);
+  const onChain = await checkOnChainRound(createSolanaRpc(getWagerEnv().rpcUrl), pda.address, {
+    authority,
+    settlementAuthority,
+    mint: addressFromBytes(requireBytea(round.approved_mint, 32, "approved_mint")),
+    tokenProgram: addressFromBytes(
+      requireBytea(round.approved_token_program, 32, "approved_token_program"),
+    ),
+    stakeBaseUnits: BigInt(round.stake_base_units),
+  });
+  if (onChain.status === "missing") {
+    throw new Error("Round is not ready to settle: it does not exist on chain");
+  }
+  if (onChain.status === "mismatch") {
+    throw new Error(`Round is not ready to settle: on-chain ${onChain.reason}`);
+  }
+
+  let { potTotal } = await refreshRoundTotals(wagerRoundId);
+  if (potTotal === onChain.potTotal) return;
+
+  await reconcileWagerEntries({ wagerRoundId });
+  ({ potTotal } = await refreshRoundTotals(wagerRoundId));
+  if (potTotal !== onChain.potTotal) {
+    throw new Error(
+      `Round is not ready to settle: the pot is ${onChain.potTotal} on chain but ${potTotal} recorded`,
+    );
+  }
+}
+
 export interface SettleResult {
   settlementId: string;
   merkleRoot: string;
@@ -161,6 +212,8 @@ export async function settleWagerRound(wagerRoundId: string): Promise<SettleResu
       alreadySettled: true,
     };
   }
+
+  await syncRoundPot(wagerRoundId);
 
   const readiness = await checkSettlementReadiness(wagerRoundId);
   if (!readiness.ready) {

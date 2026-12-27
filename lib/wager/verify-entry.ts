@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { base58 } from "@scure/base";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { byteaToBytes, bytesToBytea } from "@/lib/wager/bytea";
 import { type ExpectedEnter, verifyConfirmedEnter } from "@/lib/wager/enter-verification";
 import { transitionIntentState } from "@/lib/wager/entry-saga";
 import { getWagerEnv } from "@/lib/wager/env";
@@ -11,6 +12,7 @@ import {
   deriveVaultAta,
   deriveWagerRoundPda,
 } from "@/lib/wager/pda";
+import { refreshRoundTotals } from "@/lib/wager/round-totals";
 
 /**
  * Independently verify an on-chain entry transaction.
@@ -32,13 +34,6 @@ export interface VerifiedEntry {
   intentHash: string;
   pickCommitment: string;
   blockSlot: number;
-}
-
-/** Decode a Postgres `bytea` (`\x…` hex string) to raw bytes. */
-function byteaToBytes(value: unknown): Uint8Array | null {
-  if (typeof value !== "string") return null;
-  const hex = value.replace(/^\\x/, "");
-  return hex ? new Uint8Array(Buffer.from(hex, "hex")) : null;
 }
 
 export async function verifyEntryTransaction(
@@ -158,22 +153,15 @@ export async function verifyEntryTransaction(
 /**
  * Persist a verified entry and related records idempotently.
  * Updates pot/participant aggregates and appends chain events.
+ *
+ * `signature` is null when the proof was the on-chain Entry account.
  */
 export async function persistVerifiedEntry(
   intentId: string,
-  signature: string,
+  signature: string | null,
   entry: VerifiedEntry,
 ): Promise<void> {
   const admin = createAdminSupabaseClient();
-
-  // Check for existing entry (idempotency)
-  const { data: existing } = await admin
-    .from("wager_entries")
-    .select("id")
-    .eq("intent_id", intentId)
-    .maybeSingle();
-
-  if (existing) return;
 
   // Fetch intent for foreign keys
   const { data: intent } = await admin
@@ -182,7 +170,25 @@ export async function persistVerifiedEntry(
     .eq("id", intentId)
     .single();
 
-  if (!intent) throw new Error("Intent not found");
+  if (!intent?.wager_round_id) throw new Error("Intent not found or without a wager round");
+  const wagerRoundId = intent.wager_round_id;
+
+  // Already recorded: finish what an interrupted run may have left undone.
+  const { data: existing } = await admin
+    .from("wager_entries")
+    .select("id")
+    .eq("intent_id", intentId)
+    .maybeSingle();
+
+  if (existing) {
+    await admin.from("wager_intents").update({ state: "confirmed" }).eq("id", intentId);
+    await admin
+      .from("wager_entry_predictions")
+      .update({ entry_id: existing.id })
+      .eq("intent_id", intentId);
+    await refreshRoundTotals(wagerRoundId);
+    return;
+  }
 
   // Fetch wallet address from link
   const { data: walletLink } = await admin
@@ -191,26 +197,23 @@ export async function persistVerifiedEntry(
     .eq("id", intent.wallet_link_id)
     .single();
 
-  const walletBytes = walletLink?.wallet_address
-    ? typeof walletLink.wallet_address === "string"
-      ? new Uint8Array(
-          Buffer.from((walletLink.wallet_address as string).replace(/^\\x/, ""), "hex"),
-        )
-      : new Uint8Array(walletLink.wallet_address as unknown as ArrayBuffer)
-    : new Uint8Array(32);
+  const walletBytes = byteaToBytes(walletLink?.wallet_address);
+  if (!walletBytes) throw new Error("Wallet link not found");
+  const signatureBytea = signature ? bytesToBytea(base58.decode(signature)) : null;
+  const entryPdaBytea = bytesToBytea(base58.decode(entry.entryPda));
 
-  // Create entry under transaction
+  // Create the entry
   const { data: newEntry, error: entryError } = await admin
     .from("wager_entries")
     .insert({
       intent_id: intentId,
       user_id: intent.user_id,
       group_id: intent.group_id,
-      round_id: intent.round_id ?? "",
-      wager_round_id: intent.wager_round_id ?? "",
-      wallet_address: `\\x${Buffer.from(walletBytes).toString("hex")}`,
-      entry_pda: `\\x${Buffer.from(base58.decode(entry.entryPda)).toString("hex")}`,
-      transaction_signature: `\\x${Buffer.from(base58.decode(signature)).toString("hex")}`,
+      round_id: intent.round_id,
+      wager_round_id: wagerRoundId,
+      wallet_address: bytesToBytea(walletBytes),
+      entry_pda: entryPdaBytea,
+      transaction_signature: signatureBytea,
       stake_base_units: Number(entry.stakeBaseUnits),
       state: "confirmed",
       confirmed_at: new Date().toISOString(),
@@ -229,12 +232,14 @@ export async function persistVerifiedEntry(
     .update({ entry_id: newEntry.id })
     .eq("intent_id", intentId);
 
+  await refreshRoundTotals(wagerRoundId);
+
   // Append chain event
   await admin.from("wager_chain_events").insert({
     intent_id: intentId,
-    transaction_signature: Buffer.from(base58.decode(signature)) as unknown as string,
+    transaction_signature: signatureBytea,
     event_type: "entry_created",
-    entry_pda: Buffer.from(base58.decode(entry.entryPda)) as unknown as string,
+    entry_pda: entryPdaBytea,
     parsed_data: {
       stake: entry.stakeBaseUnits,
       wallet: entry.walletAddress,

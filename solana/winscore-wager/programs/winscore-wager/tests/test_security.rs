@@ -156,8 +156,17 @@ impl Env {
         .0
     }
 
-    /// Fund a new player and deposit `stake`.
+    /// Fund a new player and deposit `stake`, co-signed by the authority.
     fn enter(&mut self, stake: u64) -> (Pubkey, Result<(), String>) {
+        self.enter_with(stake, ROUND_AUTHORITY, true)
+    }
+
+    fn enter_with(
+        &mut self,
+        stake: u64,
+        authority: Pubkey,
+        authority_signs: bool,
+    ) -> (Pubkey, Result<(), String>) {
         let entrant = Pubkey::new_unique();
         self.fund(entrant);
         let ata = get_associated_token_address(&entrant, &self.mint);
@@ -171,13 +180,16 @@ impl Env {
             approved_mint: self.mint,
             token_program: token::ID,
             system_program: SYSTEM,
+            authority,
         };
         let args = instruction::Enter {
             stake_base_units: stake,
             pick_commitment: [3; 32],
             intent_hash: [4; 32],
         };
-        let result = self.send(entrant, accounts, args);
+        let mut metas = accounts.to_account_metas(None);
+        metas.last_mut().unwrap().is_signer = authority_signs;
+        let result = self.send(entrant, metas, args);
         (entrant, result)
     }
 
@@ -293,6 +305,20 @@ fn enter_requires_the_exact_stake() {
     env.enter(STAKE).1.unwrap();
     assert_eq!(env.round().pot_total, STAKE);
     assert_eq!(env.round().participant_count, 1);
+}
+
+#[test]
+fn enter_requires_the_round_authority_signature() {
+    let mut env = Env::new();
+    env.init();
+
+    let unsigned = env.enter_with(STAKE, ROUND_AUTHORITY, false).1;
+    assert!(unsigned.unwrap_err().contains("AccountNotSigner"));
+    let stranger = Pubkey::new_unique();
+    assert_error(env.enter_with(STAKE, stranger, true).1, WagerError::InvalidAuthority);
+    assert_eq!(env.round().pot_total, 0);
+
+    env.enter(STAKE).1.unwrap();
 }
 
 #[test]

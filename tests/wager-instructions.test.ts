@@ -32,6 +32,7 @@ describe("buildEnterInstruction", () => {
     entrantTokenAccount: A("So11111111111111111111111111111111111111112"),
     vault: A("So11111111111111111111111111111111111111112"),
     approvedMint: A("So11111111111111111111111111111111111111112"),
+    authority: A("F9MExz4uRABpskYCJMgWzgLBYrVk7Z5yxCnALwu6EZ9B"),
   };
 
   it("prefixes the correct discriminator and encodes u64 stake little-endian", () => {
@@ -69,9 +70,11 @@ describe("buildEnterInstruction", () => {
       AccountRole.READONLY, // approved_mint
       AccountRole.READONLY, // token_program
       AccountRole.READONLY, // system_program
+      AccountRole.READONLY_SIGNER, // authority
     ]);
     const addrs = ix.accounts?.map((a) => a.address);
     expect(addrs?.[0]).toBe(accounts.entrant);
+    expect(addrs?.[8]).toBe(accounts.authority);
     expect(addrs?.[6]).toBe(TOKEN_PROGRAM_ADDRESS);
     expect(addrs?.[7]).toBe(SYSTEM_PROGRAM_ADDRESS);
   });

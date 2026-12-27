@@ -8,7 +8,7 @@
  * round as ready and before preparing any deposit.
  */
 
-import { type Address, address, type createSolanaRpc } from "@solana/kit";
+import { type Address, address, type createSolanaRpc, type KeyPairSigner } from "@solana/kit";
 import { loadWagerAuthoritySigner } from "./authority";
 import { getWagerEnv } from "./env";
 import { addressFromBytes } from "./pda";
@@ -23,6 +23,8 @@ const MINT_OFFSET = 105;
 const TOKEN_PROGRAM_OFFSET = 137;
 // token program 32 + verified_decimals 1
 const STAKE_OFFSET = 170;
+// stake 8 + closes_at 8 + refund_timeout 8
+const POT_TOTAL_OFFSET = 194;
 export const WAGER_ROUND_SIZE = 355;
 
 export interface ExpectedRound {
@@ -64,17 +66,27 @@ export function wagerRoundMismatch(
 
 /** The keys this server initializes rounds with. */
 export async function expectedRoundAuthorities(): Promise<{
+  signer: KeyPairSigner;
   authority: Address;
   settlementAuthority: Address;
 }> {
-  const { address: authority } = await loadWagerAuthoritySigner();
+  const signer = await loadWagerAuthoritySigner();
   return {
-    authority,
-    settlementAuthority: address(process.env.WAGER_SETTLEMENT_AUTHORITY ?? authority),
+    signer,
+    authority: signer.address,
+    settlementAuthority: address(process.env.WAGER_SETTLEMENT_AUTHORITY ?? signer.address),
   };
 }
 
-export type RoundCheck = { status: "missing" | "ok" } | { status: "mismatch"; reason: string };
+export type RoundCheck =
+  | { status: "missing" }
+  | { status: "mismatch"; reason: string }
+  | { status: "ok"; potTotal: bigint };
+
+/** Sum of all stakes the program has accepted for a round. */
+export function readPotTotal(data: Uint8Array): bigint {
+  return new DataView(data.buffer, data.byteOffset).getBigUint64(POT_TOTAL_OFFSET, true);
+}
 
 /** Fetch the round account and check it. RPC failures throw. */
 export async function checkOnChainRound(
@@ -87,11 +99,7 @@ export async function checkOnChainRound(
     .send();
   if (!value) return { status: "missing" };
 
-  const reason = wagerRoundMismatch(
-    value.owner,
-    getWagerEnv().programId,
-    new Uint8Array(Buffer.from(value.data[0], "base64")),
-    expected,
-  );
-  return reason ? { status: "mismatch", reason } : { status: "ok" };
+  const data = new Uint8Array(Buffer.from(value.data[0], "base64"));
+  const reason = wagerRoundMismatch(value.owner, getWagerEnv().programId, data, expected);
+  return reason ? { status: "mismatch", reason } : { status: "ok", potTotal: readPotTotal(data) };
 }

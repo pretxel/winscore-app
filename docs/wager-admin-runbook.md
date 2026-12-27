@@ -62,7 +62,10 @@ solana program deploy target/deploy-v3/winscore_wager.so \
 If the binary outgrows the program account by less than 10240 bytes, the automatic
 extension is rejected. Run `solana program extend <program-id> 10240` first.
 
-The hardened program was deployed to devnet on 2026-12-27 (slot 537781412).
+The hardened program was deployed to devnet on 2026-12-27 (slot 537781412). That
+version does not require the authority's signature on `enter`; the current source
+does. Deploy the app first and the program second: the older program ignores the
+extra signature, while the newer one rejects deposits prepared by an older app.
 
 A redeploy stages the new binary in a temporary buffer, so the authority needs
 roughly **twice** the program's rent on hand — about 2.65 SOL plus fees for a
@@ -206,10 +209,18 @@ stale:
 
 ## Reconciliation
 
-`/api/cron/wager-reconcile` converges intents whose confirmation was never
-observed (lost callback, closed tab, timed-out submit). It anchors on the
-deterministic Entry PDA and proves each candidate signature before recording an
-entry, so a retry cannot double-count a deposit.
+`/api/cron/wager-reconcile` records deposits the app never heard about (lost
+callback, closed tab, timed-out submit). For each pending intent it reads the
+deterministic Entry account and compares it with the intent. `enter` creates that
+account together with the token transfer, so a match proves the deposit, and a retry
+cannot count it twice. Entries recorded this way have no `transaction_signature`.
+
+Settling does the same for every unconfirmed intent of the round, including failed
+and expired ones, whenever the recorded pot differs from the one on chain. If they
+still differ, it stops with "Round is not ready to settle" and both amounts.
+
+The round authority co-signs every deposit in `/api/wager/prepare`, so an entry
+cannot exist on chain without an intent here.
 
 It is scheduled **daily at 10:00 UTC**, not every 30 minutes: Vercel Hobby
 accounts reject any cron running more than once a day. A user whose deposit
