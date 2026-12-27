@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,9 @@ export default async function AdminOperationsPage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin.operations");
   const sp = await searchParams;

@@ -2,6 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { CompetitionForm } from "@/components/admin/competition-form";
 import { SetActiveDialog } from "@/components/admin/set-active-dialog";
@@ -23,6 +24,9 @@ export default async function EditCompetitionPage({
   const { locale: raw, id } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
 
   const t = await getTranslations("admin");
 

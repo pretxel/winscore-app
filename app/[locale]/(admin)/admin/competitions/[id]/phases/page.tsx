@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ActionStatus } from "@/components/admin/action-status";
+import { adminGate } from "@/components/admin/admin-gate";
 import { AdminPageHeader } from "@/components/admin/admin-page-header";
 import { FormSection } from "@/components/admin/form-section";
 import { SubmitButton } from "@/components/admin/submit-button";
@@ -43,6 +44,10 @@ export default async function CompetitionPhasesPage({
   const { locale: raw, id } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   setRequestLocale(locale);
+
+  const denied = await adminGate(locale);
+  if (denied) return denied;
+
   const { status } = await searchParams;
   const t = await getTranslations("admin.phases");
 
