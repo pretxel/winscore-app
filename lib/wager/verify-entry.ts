@@ -1,5 +1,4 @@
-"use server";
-
+import "server-only";
 import { createHash } from "node:crypto";
 import { base58 } from "@scure/base";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";

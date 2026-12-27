@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { DEFAULT_LOCALE, isLocale, type Locale, localePath } from "@/lib/i18n";
+import { safeNext } from "@/lib/safe-next";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { SignInForm } from "./sign-in-form";
 
@@ -43,7 +44,7 @@ export default async function SignInPage({
     data: { user },
   } = await supabase.auth.getUser();
   if (user) {
-    redirect(next ?? localePath(locale, "/matches"));
+    redirect(safeNext(next, localePath(locale, "/matches")));
   }
 
   const t = await getTranslations("signIn");

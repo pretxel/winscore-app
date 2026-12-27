@@ -1,5 +1,4 @@
-"use server";
-
+import "server-only";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getWagerEnv } from "@/lib/wager/env";
 import { logWagerEvent } from "@/lib/wager/metrics";
