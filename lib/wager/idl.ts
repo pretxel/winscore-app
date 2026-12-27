@@ -441,6 +441,10 @@ export type WinscoreWager = {
           name: "systemProgram";
           address: "11111111111111111111111111111111";
         },
+        {
+          name: "authority";
+          signer: true;
+        },
       ];
       args: [
         {

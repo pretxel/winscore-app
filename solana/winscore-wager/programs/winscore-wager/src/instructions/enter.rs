@@ -6,6 +6,8 @@ use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
 
 /// Enter a wager round by depositing exactly the stake.
 /// Records the pick commitment hash and intent identity.
+/// The round authority co-signs, so every entry has an intent recorded by the app.
+/// Otherwise a direct deposit would leave the pot larger than the app can settle.
 /// Entry PDA is deterministic: seeds = [b"entry", wager_round, entrant].
 #[derive(Accounts)]
 #[instruction(
@@ -64,6 +66,11 @@ pub struct Enter<'info> {
 
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
+
+    #[account(
+        constraint = authority.key() == wager_round.authority @ WagerError::InvalidAuthority,
+    )]
+    pub authority: Signer<'info>,
 }
 
 pub fn handle_enter(

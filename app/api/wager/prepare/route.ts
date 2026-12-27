@@ -1,15 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  appendTransactionMessageInstructions,
-  compileTransaction,
-  createSolanaRpc,
-  createTransactionMessage,
-  getBase64EncodedWireTransaction,
-  type Instruction,
-  pipe,
-  setTransactionMessageFeePayer,
-  setTransactionMessageLifetimeUsingBlockhash,
-} from "@solana/kit";
+import { createSolanaRpc, type Instruction } from "@solana/kit";
 import {
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
@@ -17,6 +7,7 @@ import {
 import { NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { buildCosignedEnterTransaction } from "@/lib/wager/enter-transaction";
 import { transitionIntentState } from "@/lib/wager/entry-saga";
 import { getWagerEnv } from "@/lib/wager/env";
 import { buildEnterInstruction } from "@/lib/wager/instructions";
@@ -132,8 +123,10 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Wagering is not configured" }, { status: 500 });
   }
+  const { signer, authority, settlementAuthority } = authorities;
   const onChain = await checkOnChainRound(rpc, wagerRound.address, {
-    ...authorities,
+    authority,
+    settlementAuthority,
     mint,
     tokenProgram,
     stakeBaseUnits,
@@ -181,6 +174,7 @@ export async function POST(request: Request) {
         entrantTokenAccount: entrantAta,
         vault: vault.address,
         approvedMint: mint,
+        authority,
         tokenProgram,
       },
       { stakeBaseUnits, pickCommitment, intentHash },
@@ -189,14 +183,12 @@ export async function POST(request: Request) {
 
   const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: env.commitment }).send();
 
-  const message = pipe(
-    createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayer(entrant, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
-    (m) => appendTransactionMessageInstructions(instructions, m),
+  const transactionBase64 = await buildCosignedEnterTransaction(
+    signer,
+    entrant,
+    instructions,
+    blockhash,
   );
-
-  const transactionBase64 = getBase64EncodedWireTransaction(compileTransaction(message));
 
   await transitionIntentState(intentId, "awaiting_signature");
 

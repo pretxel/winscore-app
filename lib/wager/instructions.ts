@@ -62,6 +62,8 @@ export interface EnterAccounts {
   entrantTokenAccount: Address;
   vault: Address;
   approvedMint: Address;
+  /** Round authority; co-signs every deposit. */
+  authority: Address;
   tokenProgram?: Address;
 }
 
@@ -96,6 +98,7 @@ export function buildEnterInstruction(
       { address: accounts.approvedMint, role: AccountRole.READONLY },
       { address: accounts.tokenProgram ?? TOKEN_PROGRAM_ADDRESS, role: AccountRole.READONLY },
       { address: SYSTEM_PROGRAM_ADDRESS, role: AccountRole.READONLY },
+      { address: accounts.authority, role: AccountRole.READONLY_SIGNER },
     ],
     data,
   };
