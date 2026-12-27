@@ -3,17 +3,33 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { EmptyState } from "@/components/admin/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { isCurrentUserAdmin } from "@/lib/admin/current-user";
+import type { Locale } from "@/lib/i18n";
+import { parseSegment } from "@/lib/operations/activity-audit";
+import { getActivityReport } from "@/lib/operations/activity-report";
 import { getUserActivity } from "@/lib/operations/queries";
+import { parsePageParam } from "@/lib/pagination";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { ActivityAuditView } from "./activity-audit-view";
 
-export async function ActivityView() {
+export async function ActivityView({
+  locale,
+  searchParams: sp,
+}: {
+  locale: Locale;
+  searchParams: { [key: string]: string | string[] | undefined };
+}) {
+  // The layout gate does not stop this component from running, and everything
+  // below reads with the service role.
+  if (!(await isCurrentUserAdmin(await createServerSupabaseClient()))) return null;
+
   const t = await getTranslations("admin.operations");
   const format = await getFormatter();
   const now = new Date();
-  const { feed, stats } = await getUserActivity(now);
+  const [audit, { feed, stats }] = await Promise.all([getActivityReport(now), getUserActivity()]);
 
   const statTiles: { key: string; value: string; sub?: string }[] = [
     { key: "totalPlayers", value: String(stats.totalPlayers) },
-    { key: "active", value: String(stats.activeLast7d) },
     {
       key: "predictionOptOut",
       value: String(stats.predictionOptOut),
@@ -27,9 +43,24 @@ export async function ActivityView() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
+      {audit.ok ? (
+        <ActivityAuditView
+          report={audit.report}
+          now={now}
+          locale={locale}
+          segment={parseSegment(sp.segment)}
+          page={parsePageParam(sp.page)}
+        />
+      ) : (
+        <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4">
+          <p className="font-medium text-destructive">{t("activity.audit.errorTitle")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("activity.audit.errorBody")}</p>
+        </div>
+      )}
+
       {/* Engagement aggregates */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3">
         {statTiles.map((tile) => (
           <Card key={tile.key} className="gap-1 p-4">
             <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">

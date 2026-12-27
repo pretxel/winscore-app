@@ -1345,14 +1345,60 @@
         },
         "stat": {
           "totalPlayers": "Joueurs",
-          "active": "Actifs (7 j)",
           "predictionOptOut": "Désabonnés pronostics",
           "quizOptOut": "Désabonnés quiz"
         },
         "ofPlayers": "sur {total}",
         "emptyTitle": "Aucune activité",
         "emptyBody": "Les inscriptions, pronostics, réponses au quiz et adhésions aux groupes apparaissent ici.",
-        "unknownUser": "Joueur inconnu"
+        "unknownUser": "Joueur inconnu",
+        "audit": {
+          "errorTitle": "Audit d’activité indisponible",
+          "errorBody": "Les chiffres d’activité n’ont pas pu être lus, aucun n’est donc affiché. Rechargez la page ; si l’erreur persiste, consultez les journaux du serveur.",
+          "windowsTitle": "Activité des joueurs",
+          "lastDays": "{days} derniers jours",
+          "seen": "Vus",
+          "participating": "Participants",
+          "presenceNote": "Vus : connexion, session renouvelée ou participation. Participants : pronostic enregistré, réponse au quiz, groupe rejoint ou réaction à un résumé. Les visites anonymes ne sont pas comptées.",
+          "activation": {
+            "label": "Activation",
+            "hint": "Joueurs inscrits ces 30 derniers jours qui ont déjà un pronostic."
+          },
+          "return": {
+            "label": "Taux de retour",
+            "hint": "Joueurs inscrits il y a plus de 30 jours et vus ces 30 derniers jours."
+          },
+          "noData": "Aucune donnée",
+          "rateOf": "{count} sur {total}",
+          "trendTitle": "Six derniers mois",
+          "colMonth": "Mois",
+          "colSignups": "Inscriptions",
+          "colPredicting": "Joueurs qui pronostiquent",
+          "colPredictions": "Pronostics",
+          "partialMonth": "En cours",
+          "trendNote": "Les mois sont en UTC. Modifier un pronostic le déplace à la date de la modification ; les mois précédents peuvent donc être sous-estimés.",
+          "playersTitle": "Joueurs",
+          "filterLabel": "Filtrer les joueurs par statut",
+          "all": "Tous",
+          "segment": {
+            "active": "Actif",
+            "not_activated": "Non activé",
+            "dormant": "Inactif"
+          },
+          "segmentNote": "Actif : a participé ces 30 derniers jours. Non activé : aucun pronostic. Inactif : a déjà pronostiqué, mais n’est plus actif.",
+          "colPlayer": "Joueur",
+          "colSignedUp": "Inscription",
+          "colLastSeen": "Vu",
+          "colLastParticipated": "Participation",
+          "never": "Jamais",
+          "unknownPlayer": "Joueur inconnu",
+          "emptyTitle": "Aucun joueur ici",
+          "emptyBody": "Aucun joueur n’a ce statut pour le moment. Choisissez un autre filtre.",
+          "paginationLabel": "Pages de joueurs",
+          "prev": "Précédent",
+          "next": "Suivant",
+          "page": "Page {page} sur {total}"
+        }
       }
     },
     "confirmKnockout": "Confirmer les équipes (élim.)",

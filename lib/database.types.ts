@@ -2438,6 +2438,10 @@ export type Database = {
       };
     };
     Functions: {
+      admin_user_activity_report: {
+        Args: { p_now?: string };
+        Returns: Json;
+      };
       active_competition_id: { Args: never; Returns: string };
       answer_quiz: {
         Args: { p_choice: number; p_question_id: string };

@@ -217,7 +217,6 @@ export interface UserActivity {
   feed: ActivityEvent[];
   stats: {
     totalPlayers: number;
-    activeLast7d: number;
     predictionOptOut: number;
     quizOptOut: number;
   };
@@ -226,9 +225,8 @@ export interface UserActivity {
 // A time-ordered feed of recent player activity plus engagement aggregates, all
 // read (never written) from existing tables. Admins are excluded from player
 // counts, matching how they are excluded from leaderboards.
-export async function getUserActivity(now: Date, limit = 30): Promise<UserActivity> {
+export async function getUserActivity(limit = 30): Promise<UserActivity> {
   const admin = createAdminSupabaseClient();
-  const since = windowStart(now);
   const per = 15;
 
   const [
@@ -237,8 +235,6 @@ export async function getUserActivity(now: Date, limit = 30): Promise<UserActivi
     quizAnswers,
     groupJoins,
     totalPlayers,
-    activePred,
-    activeQuiz,
     predictionOptOut,
     quizOptOut,
   ] = await Promise.all([
@@ -264,8 +260,6 @@ export async function getUserActivity(now: Date, limit = 30): Promise<UserActivi
       .order("joined_at", { ascending: false })
       .limit(per),
     admin.from("profiles").select("id", { count: "exact", head: true }).eq("is_admin", false),
-    admin.from("predictions").select("user_id").gte("submitted_at", since),
-    admin.from("quiz_answers").select("user_id").gte("answered_at", since),
     admin
       .from("profiles")
       .select("id", { count: "exact", head: true })
@@ -314,16 +308,10 @@ export async function getUserActivity(now: Date, limit = 30): Promise<UserActivi
     if (e.displayName == null) e.displayName = names.get(e.userId) ?? null;
   }
 
-  const activeUsers = new Set<string>([
-    ...(activePred.data ?? []).map((r) => r.user_id),
-    ...(activeQuiz.data ?? []).map((r) => r.user_id),
-  ]);
-
   return {
     feed,
     stats: {
       totalPlayers: totalPlayers.count ?? 0,
-      activeLast7d: activeUsers.size,
       predictionOptOut: predictionOptOut.count ?? 0,
       quizOptOut: quizOptOut.count ?? 0,
     },
