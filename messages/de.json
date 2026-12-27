@@ -1345,14 +1345,60 @@
         },
         "stat": {
           "totalPlayers": "Spieler",
-          "active": "Aktiv (7 Tage)",
           "predictionOptOut": "Tipp-Abmeldungen",
           "quizOptOut": "Quiz-Abmeldungen"
         },
         "ofPlayers": "von {total}",
         "emptyTitle": "Noch keine Aktivität",
         "emptyBody": "Spielerregistrierungen, Tipps, Quiz-Antworten und Gruppenbeitritte erscheinen hier.",
-        "unknownUser": "Unbekannter Spieler"
+        "unknownUser": "Unbekannter Spieler",
+        "audit": {
+          "errorTitle": "Aktivitätsübersicht nicht verfügbar",
+          "errorBody": "Die Aktivitätszahlen konnten nicht gelesen werden und werden deshalb nicht angezeigt. Lade die Seite neu; bleibt der Fehler bestehen, prüfe die Serverprotokolle.",
+          "windowsTitle": "Spieleraktivität",
+          "lastDays": "Letzte {days} Tage",
+          "seen": "Gesehen",
+          "participating": "Aktiv dabei",
+          "presenceNote": "Gesehen: angemeldet, Sitzung erneuert oder mitgemacht. Aktiv dabei: Tipp gespeichert, Quiz beantwortet, Gruppe beigetreten oder auf eine Zusammenfassung reagiert. Anonyme Besuche werden nicht gezählt.",
+          "activation": {
+            "label": "Aktivierung",
+            "hint": "Spieler, die sich in den letzten 30 Tagen registriert und schon getippt haben."
+          },
+          "return": {
+            "label": "Rückkehrquote",
+            "hint": "Spieler, die sich vor mehr als 30 Tagen registriert haben und in den letzten 30 gesehen wurden."
+          },
+          "noData": "Keine Daten",
+          "rateOf": "{count} von {total}",
+          "trendTitle": "Letzte sechs Monate",
+          "colMonth": "Monat",
+          "colSignups": "Registrierungen",
+          "colPredicting": "Tippende Spieler",
+          "colPredictions": "Tipps",
+          "partialMonth": "Läuft noch",
+          "trendNote": "Monate in UTC. Wird ein Tipp bearbeitet, zählt er zum Datum der Bearbeitung; frühere Monate können daher zu niedrig ausfallen.",
+          "playersTitle": "Spieler",
+          "filterLabel": "Spieler nach Status filtern",
+          "all": "Alle",
+          "segment": {
+            "active": "Aktiv",
+            "not_activated": "Nicht aktiviert",
+            "dormant": "Inaktiv"
+          },
+          "segmentNote": "Aktiv: hat in den letzten 30 Tagen mitgemacht. Nicht aktiviert: noch kein Tipp. Inaktiv: hat früher getippt, ist aber nicht mehr aktiv.",
+          "colPlayer": "Spieler",
+          "colSignedUp": "Registriert",
+          "colLastSeen": "Gesehen",
+          "colLastParticipated": "Mitgemacht",
+          "never": "Nie",
+          "unknownPlayer": "Unbekannter Spieler",
+          "emptyTitle": "Keine Spieler",
+          "emptyBody": "Derzeit hat kein Spieler diesen Status. Wähle einen anderen Filter.",
+          "paginationLabel": "Spielerseiten",
+          "prev": "Zurück",
+          "next": "Weiter",
+          "page": "Seite {page} von {total}"
+        }
       }
     },
     "confirmKnockout": "K.-o.-Teams bestätigen",

@@ -1351,14 +1351,60 @@
         },
         "stat": {
           "totalPlayers": "Players",
-          "active": "Active (7d)",
           "predictionOptOut": "Prediction opt-outs",
           "quizOptOut": "Quiz opt-outs"
         },
         "ofPlayers": "of {total}",
         "emptyTitle": "No activity yet",
         "emptyBody": "Player signups, predictions, quiz answers, and group joins appear here.",
-        "unknownUser": "Unknown player"
+        "unknownUser": "Unknown player",
+        "audit": {
+          "errorTitle": "Activity audit unavailable",
+          "errorBody": "The activity figures could not be read, so none are shown. Reload the page; if it keeps failing, check the server logs.",
+          "windowsTitle": "Player activity",
+          "lastDays": "Last {days} days",
+          "seen": "Seen",
+          "participating": "Participating",
+          "presenceNote": "Seen: signed in, had a session renewed or participated. Participating: saved a prediction, answered the quiz, joined a group or reacted to a recap. Anonymous visits are not counted.",
+          "activation": {
+            "label": "Activation",
+            "hint": "Players who signed up in the last 30 days and have a prediction."
+          },
+          "return": {
+            "label": "Return rate",
+            "hint": "Players who signed up more than 30 days ago and were seen in the last 30."
+          },
+          "noData": "No data",
+          "rateOf": "{count} of {total}",
+          "trendTitle": "Last six months",
+          "colMonth": "Month",
+          "colSignups": "Sign-ups",
+          "colPredicting": "Players predicting",
+          "colPredictions": "Predictions",
+          "partialMonth": "In progress",
+          "trendNote": "Months are in UTC. Editing a prediction moves it to the date of the edit, so earlier months can be undercounted.",
+          "playersTitle": "Players",
+          "filterLabel": "Filter players by status",
+          "all": "All",
+          "segment": {
+            "active": "Active",
+            "not_activated": "Not activated",
+            "dormant": "Dormant"
+          },
+          "segmentNote": "Active: participated in the last 30 days. Not activated: no prediction yet. Dormant: predicted before, but not active now.",
+          "colPlayer": "Player",
+          "colSignedUp": "Signed up",
+          "colLastSeen": "Last seen",
+          "colLastParticipated": "Last participated",
+          "never": "Never",
+          "unknownPlayer": "Unknown player",
+          "emptyTitle": "No players here",
+          "emptyBody": "No player has this status right now. Choose another filter.",
+          "paginationLabel": "Player pages",
+          "prev": "Previous",
+          "next": "Next",
+          "page": "Page {page} of {total}"
+        }
       }
     },
     "confirmKnockout": "Confirm knockout teams",

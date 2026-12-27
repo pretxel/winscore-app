@@ -79,7 +79,7 @@ export default async function AdminOperationsPage({
         {view === "overview" ? <Overview locale={locale} searchParams={sp} /> : null}
         {view === "runs" ? <RunsView locale={locale} searchParams={sp} /> : null}
         {view === "emails" ? <EmailsTab locale={locale} searchParams={sp} /> : null}
-        {view === "activity" ? <ActivityView /> : null}
+        {view === "activity" ? <ActivityView locale={locale} searchParams={sp} /> : null}
       </div>
     </main>
   );
