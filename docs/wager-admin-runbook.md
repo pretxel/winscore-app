@@ -31,20 +31,38 @@ The deployed devnet program is `9q5fBczvg3XYipRmxY5tt3axGgNQfYtGeaDpbMHMLkmi`, a
 its upgrade authority is the same keypair as `WAGER_AUTHORITY_KEYPAIR`
 (`5WReDH2phKadrF1f6jzx7ddscKZVbtoZsNgZ2Egt1NuB`).
 
-**The currently deployed binary predates the account-size fix**, so
-`initialize_wager_round` still fails with `AccountDidNotDeserialize` (3003) —
-`WAGER_ROUND_SIZE` was 15 bytes short of what `WagerRound` serializes to. Rebuild
-and redeploy before anything on-chain can work:
+**The deployed binary must include the security hardening** (round authority check,
+fixed stake, donation-proof settlement). The app sends the stake to
+`initialize_wager_round` and refuses deposits into a round whose on-chain
+authority, settlement authority, mint, token program, or stake is not the
+configured one. Against an older binary the stored stake is 0, so new rounds take
+no deposits until the program is redeployed. Rounds created by an older binary
+stay at stake 0 and cannot accept entries either; settle or cancel them.
+
+Only `ROUND_AUTHORITY` in `programs/winscore-wager/src/constants.rs` may
+initialize rounds. It must equal the public key of `WAGER_AUTHORITY_KEYPAIR`, so
+rotating that key, or building for another cluster, needs a new program build.
+
+Since SIMD-0500, devnet and mainnet only accept SBPFv3 binaries for deploys and
+upgrades. The pinned Anchor version still builds v0, which is what the local tests
+load, so the deployable binary is a separate build. Deploy with Solana CLI 4.3.2 or
+later: older ones do not check a v3 binary before sending it.
 
 ```bash
-export PATH="$HOME/.local/share/solana/install/active_release/bin:$PATH"
-cd solana/winscore-wager && anchor build
-solana program deploy target/deploy/winscore_wager.so \
+cd solana/winscore-wager
+anchor build && cargo test   # v0 build, run in a local SVM
+cargo-build-sbf --tools-version v1.57 --arch v3 --sbf-out-dir target/deploy-v3
+solana program deploy target/deploy-v3/winscore_wager.so \
   --program-id 9q5fBczvg3XYipRmxY5tt3axGgNQfYtGeaDpbMHMLkmi \
   --keypair ~/.config/solana/winscore-wager-authority-devnet.json \
   --upgrade-authority ~/.config/solana/winscore-wager-authority-devnet.json \
   --url devnet
 ```
+
+If the binary outgrows the program account by less than 10240 bytes, the automatic
+extension is rejected. Run `solana program extend <program-id> 10240` first.
+
+The hardened program was deployed to devnet on 2026-12-27 (slot 537781412).
 
 A redeploy stages the new binary in a temporary buffer, so the authority needs
 roughly **twice** the program's rent on hand — about 2.65 SOL plus fees for a
@@ -68,7 +86,8 @@ solana program close <buffer-address> --url devnet   # only if one is listed
 3. **Initialize the round**: pick a round of that group and click Initialize. This
    creates the `wager_rounds` row and signs + sends the on-chain
    `initialize_wager_round` (creates the round PDA + vault ATA). Idempotent: if the
-   PDA already exists it reports "already initialized" and sends nothing.
+   PDA already exists and matches the configuration it reports "already
+   initialized" and sends nothing; if it does not match, it returns 409.
 4. **Refresh status**: confirm config enabled · round row present · vault on-chain.
 5. Set `WAGER_UI_ENABLED=true` and `WAGER_DEPOSITS_ENABLED=true` so the user path goes live.
 
@@ -208,6 +227,7 @@ approved SPL token in their associated token account to stake.
 ## CLI fallback
 
 `scripts/init-wager-round.ts` performs only the on-chain init (step 3) using
-`WAGER_AUTHORITY_KEYPAIR` (inline JSON or file path) + `WAGER_APPROVED_MINT`; the DB config/round rows still
+`WAGER_AUTHORITY_KEYPAIR` (inline JSON or file path) + `WAGER_APPROVED_MINT`
+and `--stake <base units>`, which must equal the pool's configured stake; the DB config/round rows still
 come from steps 2–3 of the console (or the `configure_pool_wager` /
 `initialize_wager_round` RPCs).

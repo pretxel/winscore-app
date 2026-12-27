@@ -25,6 +25,7 @@ describe("buildInitRoundInstruction", () => {
       authority: AUTH,
       settlementAuthority: AUTH,
       closesAt: BigInt(1_800_000_000),
+      stakeBaseUnits: 1_000_000n,
     });
     expect(r.wagerRound).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
     expect(r.vault).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
@@ -32,5 +33,10 @@ describe("buildInitRoundInstruction", () => {
     expect([...(r.instruction.data as Uint8Array).slice(0, 8)]).toEqual([
       ...INITIALIZE_WAGER_ROUND_DISCRIMINATOR,
     ]);
+    // The stake is the last argument, u64 little-endian.
+    const data = r.instruction.data as Uint8Array;
+    expect(new DataView(data.buffer, data.byteOffset).getBigUint64(data.length - 8, true)).toBe(
+      1_000_000n,
+    );
   });
 });

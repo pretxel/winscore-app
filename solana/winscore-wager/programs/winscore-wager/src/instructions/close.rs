@@ -28,11 +28,17 @@ pub struct Close<'info> {
     pub wager_round: Account<'info, WagerRound>,
 
     /// CHECK: immutable rent recipient from initialization
-    #[account(mut)]
+    #[account(
+        mut,
+        address = wager_round.rent_recipient_a @ WagerError::InvalidRentRecipient,
+    )]
     pub rent_recipient_a: AccountInfo<'info>,
 
     /// CHECK: immutable rent recipient from initialization
-    #[account(mut)]
+    #[account(
+        mut,
+        address = wager_round.rent_recipient_b @ WagerError::InvalidRentRecipient,
+    )]
     pub rent_recipient_b: AccountInfo<'info>,
 
     #[account(

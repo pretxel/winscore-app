@@ -18,6 +18,7 @@ import { loadWagerAuthoritySigner } from "@/lib/wager/authority";
 import { getWagerEnv } from "@/lib/wager/env";
 import { buildInitRoundInstruction } from "@/lib/wager/init-round";
 import { rateLimitGuard } from "@/lib/wager/rate-limit-guard";
+import { checkOnChainRound } from "@/lib/wager/round-account";
 
 const POLL_ATTEMPTS = 8;
 const POLL_INTERVAL_MS = 2000;
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
   const admin = createAdminSupabaseClient();
   const { data: round } = await admin
     .from("wager_rounds")
-    .select("approved_mint, approved_token_program, closes_at")
+    .select("approved_mint, approved_token_program, closes_at, stake_base_units")
     .eq("group_id", groupId)
     .eq("round_id", roundId)
     .single();
@@ -68,6 +69,8 @@ export async function POST(request: Request) {
   const mint = byteaToBase58(round.approved_mint as string);
   const tokenProgram = byteaToBase58(round.approved_token_program as string);
   const closesAt = BigInt(Math.floor(new Date(round.closes_at as string).getTime() / 1000));
+
+  const stakeBaseUnits = BigInt(round.stake_base_units);
 
   let authority: Awaited<ReturnType<typeof loadWagerAuthoritySigner>>;
   try {
@@ -88,13 +91,26 @@ export async function POST(request: Request) {
     authority: authority.address,
     settlementAuthority,
     closesAt,
+    stakeBaseUnits,
   });
 
   const rpc = createSolanaRpc(env.rpcUrl);
 
-  // Idempotency: if the round PDA already exists, treat as already initialized.
-  const existing = await rpc.getAccountInfo(address(wagerRound), { encoding: "base64" }).send();
-  if (existing.value) {
+  // Idempotency: an existing round counts as initialized only if it is ours.
+  const existing = await checkOnChainRound(rpc, address(wagerRound), {
+    authority: authority.address,
+    settlementAuthority,
+    mint,
+    tokenProgram,
+    stakeBaseUnits,
+  });
+  if (existing.status === "mismatch") {
+    return NextResponse.json(
+      { error: `The on-chain round does not match this configuration: ${existing.reason}` },
+      { status: 409 },
+    );
+  }
+  if (existing.status === "ok") {
     return NextResponse.json({ ok: true, wagerRound, vault, alreadyInitialized: true });
   }
 

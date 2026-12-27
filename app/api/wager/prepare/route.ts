@@ -27,6 +27,7 @@ import {
   deriveWagerRoundPda,
 } from "@/lib/wager/pda";
 import { rateLimitGuard } from "@/lib/wager/rate-limit-guard";
+import { checkOnChainRound, expectedRoundAuthorities } from "@/lib/wager/round-account";
 
 /** Decode a Postgres `bytea` (`\x…` hex string) to raw bytes. */
 function byteaToBytes(value: unknown): Uint8Array | null {
@@ -123,10 +124,28 @@ export async function POST(request: Request) {
 
   const rpc = createSolanaRpc(env.rpcUrl);
 
-  // The vault ATA is created by initialize_wager_round; a missing vault means
-  // the round was never initialized on-chain and `enter` would fail opaquely.
-  const vaultInfo = await rpc.getAccountInfo(vault.address, { encoding: "base64" }).send();
-  if (!vaultInfo.value) {
+  // Never ask a player to deposit into a round this server did not initialize.
+  // initialize_wager_round creates the vault too, so a valid round has one.
+  let authorities: Awaited<ReturnType<typeof expectedRoundAuthorities>>;
+  try {
+    authorities = await expectedRoundAuthorities();
+  } catch {
+    return NextResponse.json({ error: "Wagering is not configured" }, { status: 500 });
+  }
+  const onChain = await checkOnChainRound(rpc, wagerRound.address, {
+    ...authorities,
+    mint,
+    tokenProgram,
+    stakeBaseUnits,
+  });
+  if (onChain.status === "mismatch") {
+    console.error(`[wager] round ${wagerRound.address} rejected: ${onChain.reason}`);
+    return NextResponse.json(
+      { error: "Wager round is not available for deposits" },
+      { status: 409 },
+    );
+  }
+  if (onChain.status === "missing") {
     return NextResponse.json(
       { error: "Wager round is not initialized on-chain yet" },
       { status: 409 },

@@ -19,7 +19,10 @@ use anchor_spl::{
     max_total_stake: u64,
 )]
 pub struct InitializeWagerRound<'info> {
-    #[account(mut)]
+    #[account(
+        mut,
+        address = ROUND_AUTHORITY @ WagerError::InvalidAuthority,
+    )]
     pub authority: Signer<'info>,
 
     #[account(
@@ -38,8 +41,10 @@ pub struct InitializeWagerRound<'info> {
 
     pub approved_mint: Account<'info, Mint>,
 
+    /// Anyone can create this ATA before the round exists, so `init` would let a
+    /// stranger block initialization. The constraints still pin mint and owner.
     #[account(
-        init,
+        init_if_needed,
         payer = authority,
         associated_token::mint = approved_mint,
         associated_token::authority = wager_round,
@@ -68,13 +73,17 @@ pub fn handle_initialize_wager_round(
     max_participants: u16,
     max_total_stake: u64,
     settlement_authority: Pubkey,
+    stake_base_units: u64,
 ) -> Result<()> {
     let wager_round = &mut ctx.accounts.wager_round;
-    let vault = &ctx.accounts.vault;
 
     // Validate mint decimals
     let decimals = ctx.accounts.approved_mint.decimals;
     require!(decimals <= 9, WagerError::InvalidDecimals);
+    require!(
+        stake_base_units > 0 && stake_base_units <= max_total_stake,
+        WagerError::InvalidStakeAmount
+    );
 
     wager_round.version = PROGRAM_VERSION;
     wager_round.group_id = group_id;
@@ -84,7 +93,7 @@ pub fn handle_initialize_wager_round(
     wager_round.approved_mint = ctx.accounts.approved_mint.key();
     wager_round.approved_token_program = ctx.accounts.token_program.key();
     wager_round.verified_decimals = decimals;
-    wager_round.stake_base_units = 0; // Set externally by the app based on config
+    wager_round.stake_base_units = stake_base_units;
     wager_round.closes_at = closes_at;
     wager_round.refund_timeout = refund_timeout;
     wager_round.pot_total = 0;

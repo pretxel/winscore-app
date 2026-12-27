@@ -1,4 +1,14 @@
+use anchor_lang::prelude::{pubkey, Pubkey};
+
 pub const PROGRAM_VERSION: u8 = 1;
+
+/// The only key allowed to initialize a round (devnet).
+///
+/// Round PDAs are derived from public UUIDs, so without this check anyone could
+/// create a round first and name themselves settlement authority over its pot.
+/// Must match the server's WAGER_AUTHORITY_KEYPAIR. A build for another cluster
+/// needs its own key here.
+pub const ROUND_AUTHORITY: Pubkey = pubkey!("5WReDH2phKadrF1f6jzx7ddscKZVbtoZsNgZ2Egt1NuB");
 
 /// Seed prefixes for PDA derivation.
 /// Format: [prefix, version_byte, group_uuid(16), round_uuid(16)]

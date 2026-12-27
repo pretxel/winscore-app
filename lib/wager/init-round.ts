@@ -19,6 +19,7 @@ export interface InitRoundParams {
   authority: string;
   settlementAuthority: string;
   closesAt: bigint;
+  stakeBaseUnits: bigint;
 }
 
 /** Build the on-chain initialize_wager_round instruction + derived accounts. */
@@ -51,6 +52,7 @@ export async function buildInitRoundInstruction(
       maxParticipants: MAX_PARTICIPANTS,
       maxTotalStake: MAX_TOTAL_STAKE,
       settlementAuthority: params.settlementAuthority as Address,
+      stakeBaseUnits: params.stakeBaseUnits,
     },
   );
 

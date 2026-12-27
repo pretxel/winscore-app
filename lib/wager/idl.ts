@@ -469,6 +469,7 @@ export type WinscoreWager = {
           name: "authority";
           writable: true;
           signer: true;
+          address: "5WReDH2phKadrF1f6jzx7ddscKZVbtoZsNgZ2Egt1NuB";
         },
         {
           name: "wagerRound";
@@ -479,6 +480,10 @@ export type WinscoreWager = {
         },
         {
           name: "vault";
+          docs: [
+            "Anyone can create this ATA before the round exists, so `init` would let a",
+            "stranger block initialization. The constraints still pin mint and owner.",
+          ];
           writable: true;
           pda: {
             seeds: [
@@ -620,6 +625,10 @@ export type WinscoreWager = {
         {
           name: "settlementAuthority";
           type: "pubkey";
+        },
+        {
+          name: "stakeBaseUnits";
+          type: "u64";
         },
       ];
     },
@@ -782,6 +791,97 @@ export type WinscoreWager = {
         },
         {
           name: "vault";
+          docs: [
+            "The vault must cover the pot. Anyone can send tokens to it, so a surplus is",
+            "ignored: requiring equality would let a one-unit transfer block settlement.",
+          ];
+          pda: {
+            seeds: [
+              {
+                kind: "account";
+                path: "wagerRound";
+              },
+              {
+                kind: "const";
+                value: [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169,
+                ];
+              },
+              {
+                kind: "account";
+                path: "wagerRound.approvedMint";
+                account: "wagerRound";
+              },
+            ];
+            program: {
+              kind: "const";
+              value: [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89,
+              ];
+            };
+          };
         },
       ];
       args: [
@@ -972,6 +1072,11 @@ export type WinscoreWager = {
       code: 6025;
       name: "refundNotAvailable";
       msg: "Round must be cancelled or timed out for refund";
+    },
+    {
+      code: 6026;
+      name: "invalidRentRecipient";
+      msg: "Rent recipient does not match the round";
     },
   ];
   types: [

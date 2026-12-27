@@ -5,7 +5,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::token::TokenAccount;
 
 /// Settlement authority records the result manifest hash, Merkle root,
-/// winner count, and total-distributable equality check.
+/// winner count, and the amount to distribute, which must equal the recorded pot.
 /// One-time: state transitions from Locked → Settled.
 #[derive(Accounts)]
 #[instruction(
@@ -33,9 +33,12 @@ pub struct Settle<'info> {
     )]
     pub wager_round: Account<'info, WagerRound>,
 
-    /// CHECK: Only read to verify vault balance for distributable check
+    /// The vault must cover the pot. Anyone can send tokens to it, so a surplus is
+    /// ignored: requiring equality would let a one-unit transfer block settlement.
     #[account(
-        constraint = vault.amount == total_distributable @ WagerError::DistributableMismatch,
+        associated_token::mint = wager_round.approved_mint,
+        associated_token::authority = wager_round,
+        constraint = vault.amount >= total_distributable @ WagerError::DistributableMismatch,
     )]
     pub vault: Account<'info, TokenAccount>,
 }
