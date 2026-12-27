@@ -26,8 +26,9 @@ vi.mock("next-intl/server", async () => {
     getFormatter: async () => createFormatter({ locale: state.locale, timeZone: "UTC" }),
   };
 });
-vi.mock("@/lib/admin/current-user", () => ({ isCurrentUserAdmin: async () => state.isAdmin }));
-vi.mock("@/lib/supabase/server", () => ({ createServerSupabaseClient: async () => ({}) }));
+vi.mock("@/lib/admin/access", () => ({
+  getAdminAccess: async () => (state.isAdmin ? "admin" : "forbidden"),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminSupabaseClient: createAdmin }));
 
 import { ActivityView } from "@/app/[locale]/(admin)/admin/operations/activity-view";

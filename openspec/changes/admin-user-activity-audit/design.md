@@ -9,7 +9,7 @@ See proposal.md for motivation. What shapes the approach:
 - `predictions.submitted_at` is overwritten on every edit (both submit actions upsert it). There is no first-saved timestamp.
 - Production is small: 65 profiles (1 admin), 1,412 predictions, 126 sessions.
 - `cacheComponents` is on; the operations page opts out with `instant = false`.
-- The `is_admin` check is in the admin layout. A layout does not reliably stop its page from executing.
+- Admin pages share one gate, `adminGate`, backed by the per-request `getAdminAccess` lookup in `lib/admin/access.ts`.
 
 ## Goals / Non-Goals
 
@@ -38,7 +38,7 @@ A JSON scalar avoids PostgREST's row cap, which would silently truncate a set-re
 
 ### 2. Execution limited to the service role
 
-The migration revokes EXECUTE from `public`, `anon` and `authenticated`, then grants it to `service_role`. The function has no `is_admin()` check because service-role calls carry no `auth.uid()`. Authorization therefore happens in the application: the activity view calls `isCurrentUserAdmin` before creating the admin client or reading anything, in addition to the layout check.
+The migration revokes EXECUTE from `public`, `anon` and `authenticated`, then grants it to `service_role`. The function has no `is_admin()` check because service-role calls carry no `auth.uid()`. Authorization therefore happens in the application: the activity view checks `getAdminAccess` before creating the admin client or reading anything, in addition to the shared page gate.
 
 ### 3. Rules live in `lib/operations/activity-audit.ts`
 

@@ -15,7 +15,7 @@
 
 ## 3. Activity view
 
-- [x] 3.1 Read the relevant guides in `node_modules/next/dist/docs/`, then pass `locale` and `searchParams` to `ActivityView` and check `isCurrentUserAdmin` before any read; verify a test shows that a non-admin triggers no admin-client call
+- [x] 3.1 Read the relevant guides in `node_modules/next/dist/docs/`, then pass `locale` and `searchParams` to `ActivityView` and check `getAdminAccess` before any read; verify a test shows that a non-admin triggers no admin-client call
 - [x] 3.2 Add the audit copy to `messages/en.json`, `es.json`, `fr.json` and `de.json`, including both measurement notes; verify `tests/i18n.test.ts` passes
 - [x] 3.3 Build the presence, participation, activation and return-rate tiles, including the no-data state; verify a render test shows rates with their counts
 - [x] 3.4 Build the six-month trend as a semantic table with decorative bars and a partial-month label; verify a render test finds every month and value as text
