@@ -43,18 +43,26 @@ Only `ROUND_AUTHORITY` in `programs/winscore-wager/src/constants.rs` may
 initialize rounds. It must equal the public key of `WAGER_AUTHORITY_KEYPAIR`, so
 rotating that key, or building for another cluster, needs a new program build.
 
-Build, test, and deploy:
+Since SIMD-0500, devnet and mainnet only accept SBPFv3 binaries for deploys and
+upgrades. The pinned Anchor version still builds v0, which is what the local tests
+load, so the deployable binary is a separate build. Deploy with Solana CLI 4.3.2 or
+later: older ones do not check a v3 binary before sending it.
 
 ```bash
-export PATH="$HOME/.local/share/solana/install/active_release/bin:$PATH"
-cd solana/winscore-wager && anchor build
-cargo test   # runs the compiled program in a local SVM
-solana program deploy target/deploy/winscore_wager.so \
+cd solana/winscore-wager
+anchor build && cargo test   # v0 build, run in a local SVM
+cargo-build-sbf --tools-version v1.57 --arch v3 --sbf-out-dir target/deploy-v3
+solana program deploy target/deploy-v3/winscore_wager.so \
   --program-id 9q5fBczvg3XYipRmxY5tt3axGgNQfYtGeaDpbMHMLkmi \
   --keypair ~/.config/solana/winscore-wager-authority-devnet.json \
   --upgrade-authority ~/.config/solana/winscore-wager-authority-devnet.json \
   --url devnet
 ```
+
+If the binary outgrows the program account by less than 10240 bytes, the automatic
+extension is rejected. Run `solana program extend <program-id> 10240` first.
+
+The hardened program was deployed to devnet on 2026-12-27 (slot 537781412).
 
 A redeploy stages the new binary in a temporary buffer, so the authority needs
 roughly **twice** the program's rent on hand — about 2.65 SOL plus fees for a
