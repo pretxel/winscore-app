@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
@@ -87,14 +88,16 @@ export async function POST(request: Request) {
     );
   }
 
-  // Deactivate the link
-  const { error: updateError } = await supabase
+  // Deactivate the link. Players cannot write wallet_links directly, so scope
+  // the service-role update to the caller.
+  const { error: updateError } = await createAdminSupabaseClient()
     .from("wallet_links")
     .update({
       is_active: false,
       unlinked_at: new Date().toISOString(),
     })
     .eq("id", linkId)
+    .eq("user_id", user.id)
     .eq("is_active", true);
 
   if (updateError) {

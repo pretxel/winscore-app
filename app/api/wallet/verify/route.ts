@@ -1,5 +1,6 @@
 import { verifyAsync } from "@noble/ed25519";
 import { NextResponse } from "next/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { rateLimitGuard } from "@/lib/wager/rate-limit-guard";
 
@@ -108,19 +109,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 403 });
   }
 
-  // Atomically mark challenge consumed
-  const { error: consumeError } = await supabase
+  // The signature is proven; from here on the service role writes, because
+  // players have no direct write access to either wallet table.
+  const admin = createAdminSupabaseClient();
+
+  // Atomically mark challenge consumed. An update that matches no row is not an
+  // error, so the returned row is what proves this request won.
+  const { data: consumed, error: consumeError } = await admin
     .from("wallet_link_challenges")
     .update({ consumed: true })
     .eq("id", challengeId)
-    .eq("consumed", false);
+    .eq("user_id", user.id)
+    .eq("consumed", false)
+    .select("id")
+    .maybeSingle();
 
-  if (consumeError) {
+  if (consumeError || !consumed) {
     return NextResponse.json({ error: "Challenge already consumed (race)" }, { status: 409 });
   }
 
   // Check for existing active link with this wallet (different user)
-  const { data: existingLink } = await supabase
+  const { data: existingLink } = await admin
     .from("wallet_links")
     .select("id, user_id")
     .eq("wallet_address", `\\x${Buffer.from(walletBytes).toString("hex")}`)
@@ -132,14 +141,14 @@ export async function POST(request: Request) {
   }
 
   // Deactivate any previous links for this user
-  await supabase
+  await admin
     .from("wallet_links")
     .update({ is_active: false, unlinked_at: new Date().toISOString() })
     .eq("user_id", user.id)
     .eq("is_active", true);
 
   // Create the link
-  const { data: link, error: linkError } = await supabase
+  const { data: link, error: linkError } = await admin
     .from("wallet_links")
     .insert({
       user_id: user.id,

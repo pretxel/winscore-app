@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { rateLimitGuard } from "@/lib/wager/rate-limit-guard";
 import { buildChallengeParams, formatChallengeMessage } from "@/lib/wallet/challenge";
@@ -51,8 +52,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid wallet address" }, { status: 400 });
   }
 
-  // Persist challenge
-  const { data: challenge, error } = await supabase
+  // Persist challenge. Players have no write access to this table, so what they
+  // later sign is always a message this route issued.
+  const { data: challenge, error } = await createAdminSupabaseClient()
     .from("wallet_link_challenges")
     .insert({
       user_id: user.id,
